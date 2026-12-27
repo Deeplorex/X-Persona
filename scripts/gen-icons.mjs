@@ -12,7 +12,9 @@ import { fileURLToPath } from 'node:url';
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const svgPath = path.join(rootDir, 'public', 'logo.svg');
 const outDir = path.join(rootDir, 'public', 'icon');
+const docsDir = path.join(rootDir, 'docs');
 const SIZES = [16, 32, 48, 96, 128];
+const EXTRA_OUTPUTS = [{ file: path.join(docsDir, 'logo.png'), size: 256 }];
 
 const svgMarkup = readFileSync(svgPath, 'utf8');
 
@@ -35,6 +37,7 @@ function pickBrowser() {
 }
 
 mkdirSync(outDir, { recursive: true });
+mkdirSync(docsDir, { recursive: true });
 
 const browser = await chromium.launch({
   ...pickBrowser(),
@@ -44,7 +47,7 @@ const browser = await chromium.launch({
 
 try {
   const page = await browser.newPage({ deviceScaleFactor: 1 });
-  for (const size of SIZES) {
+  const renderIcon = async (file, size) => {
     await page.setViewportSize({ width: size, height: size });
     await page.setContent(
       `<!doctype html>
@@ -71,10 +74,15 @@ try {
 </html>`,
       { waitUntil: 'load' },
     );
-    const file = path.join(outDir, `${size}.png`);
     const buffer = await page.screenshot({ omitBackground: true, clip: { x: 0, y: 0, width: size, height: size } });
     writeFileSync(file, buffer);
     console.log(`wrote ${file} (${size}x${size})`);
+  };
+  for (const size of SIZES) {
+    await renderIcon(path.join(outDir, `${size}.png`), size);
+  }
+  for (const extra of EXTRA_OUTPUTS) {
+    await renderIcon(extra.file, extra.size);
   }
 } finally {
   await browser.close();

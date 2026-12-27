@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="./public/logo.svg" width="88" height="88" alt="X-Persona Logo" />
+  <img src="docs/logo.png" width="88" height="88" alt="X-Persona Logo" />
   <h1>X-Persona</h1>
   <p><strong>Native multi-language writing &amp; reply assistant for X (Twitter) — Bring Your Own Key (BYOK)</strong></p>
   <p>Draft in your native language → Get 3 persona-tuned options → Insert with keys <code>1</code>–<code>3</code>.</p>
@@ -14,11 +14,16 @@
 
 ---
 
-<p align="center">
-  <img src="./docs/preview-popover.png" width="46%" alt="X-Persona Popover Preview" />
-  &nbsp;&nbsp;
-  <img src="./docs/preview-options.png" width="46%" alt="X-Persona Options Preview" />
-</p>
+<table>
+  <tr>
+    <td align="center" valign="middle" width="46%">
+      <img src="docs/preview-popover.png" alt="X-Persona Popover Preview" width="100%" />
+    </td>
+    <td align="center" valign="middle" width="54%">
+      <img src="docs/preview-options.png" alt="X-Persona Options Preview" width="100%" />
+    </td>
+  </tr>
+</table>
 
 ## Why X-Persona?
 

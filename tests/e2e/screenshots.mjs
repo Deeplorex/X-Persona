@@ -15,6 +15,7 @@ const projectRoot = path.resolve(here, '../..');
 const extensionPath = path.join(projectRoot, '.output', 'chrome-mv3');
 const profileDir = path.join(here, '.profile-shots');
 const outputDir = path.join(here, 'output');
+const docsDir = path.join(projectRoot, 'docs');
 const mockHtml = readFileSync(path.join(here, 'mock-x.html'), 'utf8');
 
 if (!existsSync(path.join(extensionPath, 'manifest.json'))) {
@@ -23,6 +24,7 @@ if (!existsSync(path.join(extensionPath, 'manifest.json'))) {
 }
 rmSync(profileDir, { recursive: true, force: true });
 mkdirSync(outputDir, { recursive: true });
+mkdirSync(docsDir, { recursive: true });
 
 const playwrightRoot = path.join(process.env.LOCALAPPDATA ?? '', 'ms-playwright');
 const executablePath = readdirSync(playwrightRoot)
@@ -169,7 +171,25 @@ try {
   await settled();
   await page.waitForTimeout(250);
   await shot(page, 'popover-lights-out-en', popover);
+  // README 预览图：紧贴浮窗边界截取，避免背景 mock 页面残留图标露出
+  const docsPopover = path.join(docsDir, 'preview-popover.png');
+  await page.screenshot({
+    path: docsPopover,
+    omitBackground: true,
+    clip: await popover.boundingBox(),
+  });
+  console.log(`✔ ${docsPopover}`);
   await page.keyboard.press('Escape');
+
+  // README 预览图：深色配置页（收起新建表单并回到顶部，展示 Logo / 中英文切换 / API / 人设列表）
+  await optionsPage.bringToFront();
+  await optionsPage.setViewportSize({ width: 900, height: 780 });
+  await optionsPage.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await optionsPage.evaluate(() => window.scrollTo(0, 0));
+  await optionsPage.waitForTimeout(200);
+  const docsOptions = path.join(docsDir, 'preview-options.png');
+  await optionsPage.screenshot({ path: docsOptions, fullPage: false });
+  console.log(`✔ ${docsOptions}`);
 } finally {
   await context.close();
   await llm.close();

@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="./public/logo.svg" width="88" height="88" alt="X-Persona Logo" />
+  <img src="docs/logo.png" width="88" height="88" alt="X-Persona Logo" />
   <h1>X-Persona</h1>
   <p><strong>寄生于 X（Twitter）原生界面的多语区运营助手 — 自带 API Key（BYOK）</strong></p>
   <p>母语输入 → 按语区人设地道转译 / 语境回复 → 键盘 <code>1</code>–<code>3</code> 一键上屏。</p>
@@ -14,11 +14,16 @@
 
 ---
 
-<p align="center">
-  <img src="./docs/preview-popover.png" width="46%" alt="X-Persona 浮窗预览" />
-  &nbsp;&nbsp;
-  <img src="./docs/preview-options.png" width="46%" alt="X-Persona 配置页预览" />
-</p>
+<table>
+  <tr>
+    <td align="center" valign="middle" width="46%">
+      <img src="docs/preview-popover.png" alt="X-Persona 浮窗预览" width="100%" />
+    </td>
+    <td align="center" valign="middle" width="54%">
+      <img src="docs/preview-options.png" alt="X-Persona 配置页预览" width="100%" />
+    </td>
+  </tr>
+</table>
 
 ## 简介
 
