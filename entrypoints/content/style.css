@@ -1,0 +1,197 @@
+/*
+ * 内容脚本入口样式。`cssInjectionMode: 'ui'` + `createShadowRootUi` 会把编译结果
+ * 注入 Shadow DOM，WXT 同时把 `:root` 改写成 `:host`、把 `@property` 提升到文档层。
+ *
+ * 只扫描浮窗目录：Tailwind 默认会扫整个工程，options 的工具类没必要进到 X 页面里。
+ */
+@import "tailwindcss" source(none);
+@source ".";
+@import "../../assets/tokens.css";
+
+/* 主题变量（--x-*）由 lib/theme.ts 在运行时注入，这里只消费 */
+
+/*
+ * 候选之间的 1px 细线。不用 Tailwind 的 divide、border 系列工具类：
+ * 它们依赖 @property 注册的 --tw-* 初值，而 Shadow DOM 内不解析 @property。
+ */
+.xp-rows > * + * {
+  border-top: 1px solid var(--x-border);
+}
+
+.xp-context {
+  border-bottom: 1px solid var(--x-border);
+}
+
+.xp-popover {
+  position: fixed;
+  z-index: 2147483647;
+  display: flex;
+  flex-direction: column;
+  width: 396px;
+  max-width: calc(100vw - 16px);
+  overflow: hidden;
+  background: var(--x-popover-bg);
+  color: var(--x-text);
+  border: 1px solid var(--x-border);
+  border-radius: 16px;
+  box-shadow: var(--x-popover-shadow);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 20px;
+  text-align: left;
+  -webkit-font-smoothing: antialiased;
+  animation: xp-popover-in 0.12s ease-out;
+}
+
+.xp-body {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--x-border) transparent;
+}
+
+/* 顶部 2px 滑动微光条：仅流式传输期间显示 */
+.xp-progress {
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 2px;
+  background: linear-gradient(90deg, rgba(29, 155, 240, 0) 0%, #1d9bf0 50%, rgba(29, 155, 240, 0) 100%);
+  background-size: 40% 100%;
+  background-repeat: no-repeat;
+  pointer-events: none;
+  animation: xp-progress-slide 1.1s linear infinite;
+}
+
+.xp-iconbtn {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  color: var(--x-text-muted);
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.xp-iconbtn:hover {
+  background: var(--x-hover);
+  color: var(--x-text);
+}
+
+.xp-btn-primary {
+  height: 32px;
+  padding: 0 16px;
+  border-radius: 9999px;
+  background: var(--x-accent);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.xp-btn-primary:hover {
+  background: #1a8cd8;
+}
+
+/* 流式输出中的光标 */
+.xp-caret {
+  display: inline-block;
+  width: 2px;
+  height: 15px;
+  margin-left: 2px;
+  vertical-align: -2px;
+  background: var(--x-accent);
+  animation: xp-blink 1s steps(2, start) infinite;
+}
+
+/* 尚未开始生成的候选位：两条微光骨架，占位防抖动 */
+.xp-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 3px;
+}
+
+.xp-skeleton__bar {
+  position: relative;
+  height: 12px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--x-pill-bg);
+}
+
+.xp-skeleton__bar::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(127, 127, 127, 0.14), transparent);
+  transform: translateX(-100%);
+  animation: xp-shimmer 1.4s ease-in-out infinite;
+}
+
+.xp-spin {
+  animation: xp-spin 0.9s linear infinite;
+}
+
+.xp-no-scrollbar {
+  scrollbar-width: none;
+}
+
+.xp-no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+@keyframes xp-popover-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes xp-progress-slide {
+  from {
+    background-position: -66.67% 0;
+  }
+  to {
+    background-position: 166.67% 0;
+  }
+}
+
+@keyframes xp-blink {
+  to {
+    visibility: hidden;
+  }
+}
+
+@keyframes xp-shimmer {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes xp-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .xp-popover,
+  .xp-progress,
+  .xp-caret,
+  .xp-spin,
+  .xp-skeleton__bar::after {
+    animation: none;
+  }
+}

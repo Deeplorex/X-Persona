@@ -1,0 +1,108 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <!-- Obsidian squircle background matching X Lights Out / Dim -->
+    <linearGradient id="bg" x1="0" y1="0" x2="128" y2="128" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#141B23" />
+      <stop offset="52%" stop-color="#0B1016" />
+      <stop offset="100%" stop-color="#070A0D" />
+    </linearGradient>
+
+    <!-- Upper-right X-Blue ambient aura behind the persona spark -->
+    <radialGradient id="auraTop" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(91 31) rotate(135) scale(66 56)">
+      <stop offset="0%" stop-color="#1D9BF0" stop-opacity="0.52" />
+      <stop offset="55%" stop-color="#1D9BF0" stop-opacity="0.14" />
+      <stop offset="100%" stop-color="#1D9BF0" stop-opacity="0" />
+    </radialGradient>
+
+    <!-- Subtle lower-left cool depth glow -->
+    <radialGradient id="auraBottom" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(30 98) scale(54)">
+      <stop offset="0%" stop-color="#1D9BF0" stop-opacity="0.24" />
+      <stop offset="100%" stop-color="#1D9BF0" stop-opacity="0" />
+    </radialGradient>
+
+    <!-- Inner rim highlight so the mark reads clearly on dark toolbars -->
+    <linearGradient id="rim" x1="12" y1="4" x2="116" y2="124" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.28" />
+      <stop offset="45%" stop-color="#FFFFFF" stop-opacity="0.09" />
+      <stop offset="100%" stop-color="#38BDF8" stop-opacity="0.24" />
+    </linearGradient>
+
+    <!-- Primary white diagonal stroke of the X -->
+    <linearGradient id="whiteBar" x1="26" y1="28" x2="96" y2="100" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="100%" stop-color="#DAE5F0" />
+    </linearGradient>
+
+    <!-- X-Blue crossing diagonal stroke -->
+    <linearGradient id="blueBar" x1="26" y1="100" x2="80" y2="42" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1682CE" />
+      <stop offset="55%" stop-color="#1D9BF0" />
+      <stop offset="100%" stop-color="#5AC8FF" />
+    </linearGradient>
+
+    <!-- Crisp luminous spark -->
+    <linearGradient id="spark" x1="76" y1="14" x2="106" y2="46" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="60%" stop-color="#E2F5FF" />
+      <stop offset="100%" stop-color="#7DD3FC" />
+    </linearGradient>
+
+    <clipPath id="squircle">
+      <rect x="0" y="0" width="128" height="128" rx="30" />
+    </clipPath>
+
+    <!-- True transparent cutout mask so ambient glow flows cleanly behind the crossing gap -->
+    <mask id="cutout">
+      <rect width="128" height="128" fill="#FFFFFF" />
+      <path
+        d="M26 99H46L78.4 55H58.4L26 99Z"
+        fill="#000000"
+        stroke="#000000"
+        stroke-width="11"
+        stroke-linejoin="round"
+      />
+    </mask>
+  </defs>
+
+  <g clip-path="url(#squircle)">
+    <rect width="128" height="128" fill="url(#bg)" />
+    <rect width="128" height="128" fill="url(#auraTop)" />
+    <rect width="128" height="128" fill="url(#auraBottom)" />
+
+    <!-- Primary white X ribbon (TL -> BR), masked cleanly where the blue ribbon crosses -->
+    <path
+      d="M26 31H46L96 99H76L26 31Z"
+      fill="url(#whiteBar)"
+      stroke="url(#whiteBar)"
+      stroke-width="2"
+      stroke-linejoin="round"
+      mask="url(#cutout)"
+    />
+
+    <!-- X-Blue diagonal ribbon (BL -> stops cleanly before the crowning spark) -->
+    <path
+      d="M26 99H46L78.4 55H58.4L26 99Z"
+      fill="url(#blueBar)"
+      stroke="url(#blueBar)"
+      stroke-width="2"
+      stroke-linejoin="round"
+    />
+
+    <!-- Persona 4-point spark crowning the exact upper-right axis of the blue ribbon -->
+    <path
+      d="M89.5 14C91.3 24.4 95.6 28.7 106 30.5C95.6 32.3 91.3 36.6 89.5 47C87.7 36.6 83.4 32.3 73 30.5C83.4 28.7 87.7 24.4 89.5 14Z"
+      fill="url(#spark)"
+    />
+  </g>
+
+  <!-- Crisp inner rim border -->
+  <rect
+    x="1.25"
+    y="1.25"
+    width="125.5"
+    height="125.5"
+    rx="28.75"
+    stroke="url(#rim)"
+    stroke-width="2.5"
+  />
+</svg>

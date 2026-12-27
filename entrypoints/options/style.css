@@ -1,0 +1,241 @@
+/*
+ * 配置页样式：普通扩展页面（rem = 16px），但为了与浮窗共用同一套 px 主题，
+ * 这里也按 px 写。颜色只走 lib/theme.ts 注入的 `--x-*` 变量。
+ */
+@import "tailwindcss" source(none);
+@source ".";
+@import "../../assets/tokens.css";
+
+html,
+body,
+#root {
+  min-height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--x-popover-bg);
+  color: var(--x-text);
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 20px;
+  -webkit-font-smoothing: antialiased;
+}
+
+.xp-input {
+  width: 100%;
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--x-border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--x-text);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 20px;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.xp-input::placeholder {
+  color: var(--x-text-muted);
+}
+
+.xp-input:focus {
+  outline: none;
+  border-color: var(--x-accent);
+  box-shadow: 0 0 0 1px var(--x-accent);
+}
+
+textarea.xp-input {
+  height: auto;
+  min-height: 168px;
+  padding: 10px 12px;
+  resize: vertical;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 18px;
+}
+
+select.xp-input {
+  cursor: pointer;
+}
+
+.xp-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 16px;
+  border-radius: 9999px;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    opacity 0.15s ease;
+}
+
+.xp-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.xp-btn-primary {
+  background: var(--x-accent);
+  color: #fff;
+}
+
+.xp-btn-primary:hover:not(:disabled) {
+  background: #1a8cd8;
+}
+
+.xp-btn-secondary {
+  background: var(--x-popover-bg);
+  color: var(--x-text);
+  border: 1px solid var(--x-border);
+  box-shadow: rgba(101, 119, 134, 0.2) 0 1px 3px;
+}
+
+.xp-btn-secondary:hover:not(:disabled) {
+  background: var(--x-hover);
+}
+
+.xp-btn-ghost {
+  background: transparent;
+  color: var(--x-text);
+}
+
+.xp-btn-ghost:hover:not(:disabled) {
+  background: var(--x-hover);
+}
+
+.xp-btn-danger {
+  background: transparent;
+  color: var(--x-danger);
+}
+
+.xp-btn-danger:hover:not(:disabled) {
+  background: rgba(244, 33, 46, 0.1);
+}
+
+.xp-btn-sm {
+  height: 30px;
+  padding: 0 12px;
+  font-size: 13px;
+}
+
+.xp-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  color: var(--x-text-muted);
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.xp-icon-btn:hover:not(:disabled) {
+  background: var(--x-hover);
+  color: var(--x-accent);
+}
+
+.xp-icon-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.xp-icon-btn[aria-pressed="true"] {
+  color: var(--x-accent);
+}
+
+/* X 风格开关 */
+.xp-toggle {
+  position: relative;
+  flex: none;
+  width: 36px;
+  height: 20px;
+  border-radius: 9999px;
+  background: var(--x-text-muted);
+  cursor: pointer;
+  transition: background-color 0.2s ease;
+}
+
+.xp-toggle::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 0.2s ease;
+}
+
+.xp-toggle[aria-checked="true"] {
+  background: var(--x-accent);
+}
+
+.xp-toggle[aria-checked="true"]::after {
+  transform: translateX(16px);
+}
+
+.xp-toggle:focus-visible {
+  outline: 2px solid var(--x-accent);
+  outline-offset: 2px;
+}
+
+/* 人设列表的拖拽态 */
+.xp-row {
+  transition: background-color 0.15s ease;
+}
+
+.xp-row:hover {
+  background: var(--x-hover);
+}
+
+.xp-row[data-dragging="true"] {
+  opacity: 0.4;
+}
+
+.xp-row[data-drop-target="true"] {
+  box-shadow: inset 0 2px 0 var(--x-accent);
+}
+
+.xp-toast {
+  animation: xp-toast-in 0.18s ease-out;
+}
+
+/* 底部保存栏：从下方滑入 */
+.xp-savebar {
+  animation: xp-savebar-in 0.2s ease-out;
+}
+
+@keyframes xp-savebar-in {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: none;
+  }
+}
+
+@keyframes xp-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
