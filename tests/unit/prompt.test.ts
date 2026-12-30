@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  buildHumanVoiceRules,
   buildMessages,
   buildProtocolSuffix,
   buildSystemPrompt,
@@ -26,9 +27,27 @@ describe('输出协议后缀', () => {
     expect(suffix).toMatch(/no numbering/i);
   });
 
-  it('system prompt = 人设 prompt + 空行 + 协议后缀', () => {
+  it('system prompt = 人设 prompt + 去 AI 味基线规则 + 协议后缀', () => {
     const system = buildSystemPrompt(indie);
-    expect(system).toBe(`${indie.systemPrompt}\n\n${buildProtocolSuffix(indie)}`);
+    expect(system).toBe(`${indie.systemPrompt}\n\n${buildHumanVoiceRules('en')}\n\n${buildProtocolSuffix(indie)}`);
+  });
+
+  it('buildProtocolSuffix 在多版本时提示差异化角度，单版本时省略', () => {
+    expect(buildProtocolSuffix(indie)).toContain('genuinely different in angle and phrasing');
+    expect(buildProtocolSuffix(indie)).toContain('no surrounding quotation marks');
+    expect(buildProtocolSuffix({ ...indie, variants: 1 })).not.toContain('genuinely different');
+  });
+
+  it('buildHumanVoiceRules 区分通用规则与语种规则', () => {
+    const base = buildHumanVoiceRules(null);
+    expect(base).toContain('Avoid AI structural clichés');
+    expect(base).not.toContain('Natural English:');
+    expect(base).not.toContain('中文口语：');
+    expect(base).not.toContain('日本語の自然な口語：');
+
+    expect(buildHumanVoiceRules('en')).toContain('Natural English:');
+    expect(buildHumanVoiceRules('zh')).toContain('中文口语：');
+    expect(buildHumanVoiceRules('ja')).toContain('日本語の自然な口語：');
   });
 });
 
@@ -93,6 +112,53 @@ describe('buildMessages', () => {
     });
     expect(prompt).toContain('Japanese');
     expect(prompt).toContain('Never switch languages');
+  });
+
+  it('auto 人设在 buildMessages 中按检测到的语种附加去 AI 味规则', () => {
+    const auto = { ...indie, targetLang: 'auto' as const };
+    const [zhSys] = buildMessages(auto, { mode: 'composer', draftText: '今天把 CI 时间砍了一半' });
+    expect(zhSys?.content).toContain('中文口语：');
+
+    const [jaSys] = buildMessages(auto, {
+      mode: 'tweet',
+      tweetContext: { authorHandle: 'a', tweetText: 'TypeScriptの型パズル、楽しい' },
+    });
+    expect(jaSys?.content).toContain('日本語の自然な口語：');
+
+    const [enSys] = buildMessages(auto, {
+      mode: 'tweet',
+      tweetContext: { authorHandle: 'a', tweetText: 'This build is faster than the tests we wrote for it' },
+    });
+    expect(enSys?.content).toContain('Natural English:');
+
+    const [uncertainSys] = buildMessages(auto, {
+      mode: 'tweet',
+      tweetContext: { authorHandle: 'a', tweetText: 'just shipped it, no tests' },
+    });
+    expect(uncertainSys?.content).toContain('Avoid AI structural clichés');
+    expect(uncertainSys?.content).not.toContain('Natural English:');
+    expect(uncertainSys?.content).not.toContain('中文口语：');
+    expect(uncertainSys?.content).not.toContain('日本語の自然な口語：');
+  });
+
+  it('user prompt 本身不使用破折号示范，且包含自然篇幅 / 不硬拔高约束', () => {
+    const composer = buildUserPrompt(indie, { mode: 'composer', draftText: '今天把 CI 时间砍了一半' });
+    const reply = buildUserPrompt(indie, {
+      mode: 'tweet',
+      tweetContext: { authorHandle: 'a', tweetText: 'hello world' },
+      tweetAction: 'reply',
+    });
+    const quote = buildUserPrompt(indie, {
+      mode: 'tweet',
+      tweetContext: { authorHandle: 'a', tweetText: 'hello world' },
+      tweetAction: 'quote',
+    });
+    expect(composer).not.toContain('—');
+    expect(reply).not.toContain('—');
+    expect(quote).not.toContain('—');
+    expect(composer).toContain("don't add rhetorical flourishes");
+    expect(reply).toContain('short, off-the-cuff reactions are often best');
+    expect(quote).toContain('skip closing wrap-up lines');
   });
 
   it('超长推文被裁剪，避免撑爆上下文', () => {
@@ -174,12 +240,20 @@ describe('splitVariants（流式安全拆分）', () => {
     expect(splitVariants(`A${sep}B\n=== variant`, 3)).toEqual(['A', 'B', '']);
   });
 
-  it('违规输出的编号 / 项目符号 / 代码围栏被清理', () => {
+  it('违规输出的编号 / 项目符号 / 外层成对引号 / 代码围栏被清理', () => {
     expect(
       splitVariants(`1. foo${sep}2) bar${sep}3、baz`, 3, true),
     ).toEqual(['foo', 'bar', 'baz']);
     expect(sanitizeVariant('- bullet point')).toBe('bullet point');
     expect(sanitizeVariant('```\nquoted text\n```')).toBe('quoted text');
+    expect(sanitizeVariant('"just shipped it"')).toBe('just shipped it');
+    expect(sanitizeVariant('“说白了就是懒”')).toBe('说白了就是懒');
+    // 正文内包含成对引号、日文书名/引述括号不应被误剥
+    expect(sanitizeVariant('"A" is better than "B"')).toBe('"A" is better than "B"');
+    expect(sanitizeVariant('「今日は休み」')).toBe('「今日は休み」');
+    // 草稿本身以引号开头时保留外层引号
+    expect(splitVariants('"quoted draft"', 1, true, '"原话"')).toEqual(['"quoted draft"']);
+    expect(splitVariants('“原话改写”', 1, true, '“原话”')).toEqual(['“原话改写”']);
   });
 
   it('正常内容不会被误伤', () => {

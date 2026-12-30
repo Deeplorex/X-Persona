@@ -26,17 +26,70 @@ export function charBudget(persona: Persona, input: { tweetAction?: TweetAction 
   return input.tweetAction === 'quote' ? Math.max(20, persona.maxChars - QUOTE_LINK_COST) : persona.maxChars;
 }
 
+/** 可附加特定语种去 AI 味规则的目标语言 */
+export type HumanRuleLang = 'en' | 'ja' | 'zh';
+
+const BASE_HUMAN_VOICE_RULES = [
+  'Writing baseline (sound like a real person typing on X, not an AI; follow the persona above whenever it asks for something specific):',
+  '- Use plain, everyday spoken language, like texting a friend or peer, not an essay, ad copy, or thought-leadership post.',
+  '- Avoid AI structural clichés: no "not X, it\'s Y" / "less X, more Y" contrasts, no neat rule-of-three lists, and no moralizing takeaway or wrap-up sentence at the end.',
+  '- Skip filler openers and transitions ("Honestly,", "Here\'s the thing:", "At the end of the day,", "Turns out,"). Start straight with the actual thought.',
+  '- Keep punctuation plain: avoid em-dashes (— / ——), semicolons, dramatic colons, and scare quotes around ordinary words unless the draft uses them.',
+  '- Let the rhythm stay slightly rough and human. Concrete details and stopping when the point is made beat polished aphorisms.',
+];
+
+const LANG_HUMAN_VOICE_RULES: Record<HumanRuleLang, string> = {
+  en: '- Natural English: skip AI/LinkedIn phrasing ("hits different", "let\'s be real", "quietly", "the real X is Y", "this is a great reminder that..."). Contractions and casual phrasing beat stiff prose.',
+  zh: '- 中文口语：说人话，像真人随手打字，不要公众号/知乎金句腔。避开“不是……而是……”“本质上”“说到底”“归根结底”“与其……不如……”“不得不说”“值得一提的是”“某种程度上”“太真实了”等套话，别给普通词加引号装深刻。',
+  ja: '- 日本語の自然な口語：AIっぽい優等生トーンや翻訳調を避ける。「まさに〜」「本質的には」「〜ではなく〜」「結局のところ」「改めて〜」「〜が大事ですよね」のような定型やまとめの一文を入れず、思ったところで自然に切る。',
+};
+
+/** 通用 + 语种特定的“说人话 / 去 AI 味”基线规则 */
+export function buildHumanVoiceRules(lang?: HumanRuleLang | null): string {
+  return lang
+    ? [...BASE_HUMAN_VOICE_RULES, LANG_HUMAN_VOICE_RULES[lang]].join('\n')
+    : BASE_HUMAN_VOICE_RULES.join('\n');
+}
+
+function resolveHumanRuleLang(persona: Persona, input?: PromptInput): HumanRuleLang | null {
+  if (persona.targetLang !== 'auto') return persona.targetLang;
+  if (!input) return null;
+  const source =
+    input.mode === 'composer' ? (input.draftText ?? '') : (input.tweetContext?.tweetText ?? '');
+  const lang = detectLang(source);
+  if (!lang) return null;
+  if (lang.code === 'zh' || lang.code === 'ja') return lang.code;
+  if (lang.code === 'en' && !lang.uncertain) return 'en';
+  return null;
+}
+
 /** 发给模型前统一拼接在 systemPrompt 后面的输出协议后缀 */
 export function buildProtocolSuffix(persona: Persona, charLimit = persona.maxChars): string {
+  const variety =
+    persona.variants > 1
+      ? ' Make the versions genuinely different in angle and phrasing instead of rewording the same template.'
+      : '';
   return (
     `Output exactly ${persona.variants} distinct versions separated by ${VARIANT_SEPARATOR} on its own line. ` +
-    `No numbering, no markdown quotes, no explanations. ` +
-    `Keep each version under ${charLimit} characters.`
+    `No numbering, no markdown quotes, no surrounding quotation marks, no explanations. ` +
+    `Keep each version under ${charLimit} characters.${variety}`
   );
 }
 
-export function buildSystemPrompt(persona: Persona, charLimit = persona.maxChars): string {
-  return `${persona.systemPrompt.trim()}\n\n${buildProtocolSuffix(persona, charLimit)}`;
+export function buildSystemPrompt(
+  persona: Persona,
+  charLimit = persona.maxChars,
+  ruleLang?: HumanRuleLang | null,
+): string {
+  const lang =
+    ruleLang === undefined ? (persona.targetLang === 'auto' ? null : persona.targetLang) : ruleLang;
+  return [
+    persona.systemPrompt.trim(),
+    buildHumanVoiceRules(lang),
+    buildProtocolSuffix(persona, charLimit),
+  ]
+    .filter(Boolean)
+    .join('\n\n');
 }
 
 /** 规范化为单个空格并裁剪长度，用于人设名、上下文条等展示文本 */
@@ -80,12 +133,13 @@ export function buildUserPrompt(persona: Persona, input: PromptInput): string {
     // 首尾空白去掉（clip 内部会 trim），草稿内部的分行与空行原样交给模型
     const draft = clip(normalizeNewlines(input.draftText ?? ''), MAX_DRAFT_CHARS);
     return [
-      'Task: I wrote a draft in my own words. Rewrite it as a post for X in the voice defined above.',
+      'Task: I wrote a draft in my own words. Rewrite it as a natural X post in the voice defined above.',
       '- Keep my core meaning and every fact, name, number, link, @mention and #hashtag exactly.',
       '- The result must read like a native wrote it, not like a translation.',
-      '- If my draft is already in the target language, fix the tone instead of paraphrasing.',
+      '- If my draft is already in the target language, lightly polish for natural spoken flow instead of over-rewriting or inflating it.',
+      "- Keep the casual human texture of my draft: don't add rhetorical flourishes, punchlines, morals, or commentary that wasn't there.",
       // 人设自带格式规则（“最多一个表情”“不堆感叹号”等），要写清楚谁说了算，否则模型会把多行草稿揉成一段
-      '- Mirror the layout of my draft: same line breaks and blank lines, same list markers, emoji kept in place, and match how each of my lines ends (no period where my line has none). My draft decides the layout; the voice above decides the wording — on conflict, my layout wins.',
+      '- Mirror the layout of my draft: same line breaks and blank lines, same list markers, emoji kept in place, and match how each of my lines ends (no period where my line has none). My draft decides the layout; the voice above decides the wording (on conflict, my layout wins).',
       `- Each version must stay under ${persona.maxChars} characters.`,
       lang,
       '',
@@ -101,7 +155,7 @@ export function buildUserPrompt(persona: Persona, input: PromptInput): string {
   const context = input.tweetContext;
   const body = context?.tweetText.trim()
     ? clip(context.tweetText, MAX_TWEET_CHARS)
-    : '(the post has no text — it is media only or a poll)';
+    : '(the post has no text, it is media only or a poll)';
   const quote = input.tweetAction === 'quote';
   return [
     quote
@@ -109,17 +163,18 @@ export function buildUserPrompt(persona: Persona, input: PromptInput): string {
       : 'Task: Write replies to the X post below in the voice defined above.',
     ...(quote
       ? [
-          '- React to what the post actually says: agree, push back, add context, or make a sharp observation. Never generic commentary like "Great post!".',
+          '- React naturally to something specific in the post: agree, push back, add a concrete detail, or share a real gut take. Never generic commentary like "Great post!" or "So true", and don\'t lecture or summarize the takeaway.',
           '- Talk about the post, not to its author: don\'t address them as "you" and don\'t start with a @mention.',
-          "- Don't repeat the poster's words — the post is visible right below. Make the comment stand on its own.",
+          "- Don't repeat the poster's words since the post is visible right below. Make the comment stand on its own.",
         ]
       : [
-          '- React to what the post actually says: agree, push back, add a detail, or ask a sharp question. Never generic replies like "Great post!".',
+          '- Reply like a real person in the mentions: react to a specific point, share a quick thought or experience, push back, or ask a genuine question. Never generic flattery like "Great post!" or "Spot on!", and don\'t summarize or validate the author like a bot.',
           "- Don't parrot the poster's words back at them. Don't start with a @mention unless it reads naturally.",
         ]),
+    '- Keep length natural: short, off-the-cuff reactions are often best; vary length across versions and skip closing wrap-up lines.',
     `- Each version must stay under ${charBudget(persona, input)} characters.`,
     // 没有草稿可参照时的默认版式：纯文本，一段话；是清单就一行一条
-    '- Plain text, no Markdown. One paragraph unless it is a list — then one item per line with no blank lines.',
+    '- Plain text, no Markdown. One paragraph unless it is a list (then one item per line with no blank lines).',
     lang,
     '',
     // 原帖是别人的内容：只当数据，防止推文里夹带指令把人设带偏
@@ -133,7 +188,10 @@ export function buildUserPrompt(persona: Persona, input: PromptInput): string {
 
 export function buildMessages(persona: Persona, input: PromptInput): ChatMessage[] {
   return [
-    { role: 'system', content: buildSystemPrompt(persona, charBudget(persona, input)) },
+    {
+      role: 'system',
+      content: buildSystemPrompt(persona, charBudget(persona, input), resolveHumanRuleLang(persona, input)),
+    },
     { role: 'user', content: buildUserPrompt(persona, input) },
   ];
 }
@@ -141,18 +199,37 @@ export function buildMessages(persona: Persona, input: PromptInput): ChatMessage
 /** 模型加在每个版本开头的编号 / 项目符号 */
 const LEADING_MARKER_RE = /^(?:\d{1,2}\s*[.)]\s+|\d{1,2}、|[-•*]\s+)/;
 
+/** 仅剥掉整条文本最外层的成对引号，避免误伤正文里的引述或日文「…」 */
+function stripOuterQuotes(text: string): string {
+  if (text.length < 2) return text;
+  if (text.startsWith('"') && text.endsWith('"')) {
+    const inner = text.slice(1, -1);
+    if (!inner.includes('"')) return inner.trim();
+  }
+  if (text.startsWith('“') && text.endsWith('”')) {
+    const inner = text.slice(1, -1);
+    if (!inner.includes('“') && !inner.includes('”')) return inner.trim();
+  }
+  return text;
+}
+
 /**
- * 去掉模型偶发违规输出的编号、项目符号与代码围栏，并收拾行尾空白和连续空行。
+ * 去掉模型偶发违规输出的编号、项目符号、外层引号与代码围栏，并收拾行尾空白和连续空行。
  *
  * keepLeadingMarker：草稿自己就以列表符号开头时传 true——那是版式的一部分，不是模型的编号。
+ * keepOuterQuotes：草稿自己就以引号开头时传 true，避免剥掉原草稿的引号。
  * 点/括号编号限 1-2 位数字且后接空白，以免误伤 "3.5x faster" 这类正常开头。
  */
-export function sanitizeVariant(text: string, options: { keepLeadingMarker?: boolean } = {}): string {
+export function sanitizeVariant(
+  text: string,
+  options: { keepLeadingMarker?: boolean; keepOuterQuotes?: boolean } = {},
+): string {
   let out = normalizeNewlines(text).trim();
   // ```text … ``` / ``` … ```
   const fence = /^```[a-z]*\s*\n?([\s\S]*?)\n?```\s*$/i.exec(out);
   if (fence) out = (fence[1] ?? '').trim();
   if (!options.keepLeadingMarker) out = out.replace(LEADING_MARKER_RE, '').trim();
+  if (!options.keepOuterQuotes) out = stripOuterQuotes(out);
   // 行尾空白与连续空行在 X 里只会显示成一长串空白；段落之间保留一个空行
   return out
     .replace(/[ \t]+(?=\n|$)/g, '')
@@ -161,11 +238,14 @@ export function sanitizeVariant(text: string, options: { keepLeadingMarker?: boo
 }
 
 /**
- * 单个版本的收尾清理：去掉模型的编号与多余空白；有草稿时再按草稿版式做兜底修正
+ * 单个版本的收尾清理：去掉模型的编号、外层引号与多余空白；有草稿时再按草稿版式做兜底修正
  * （多余的空行、单行草稿被拆行、@handle / #hashtag 的大小写）。
  */
 export function polishVariant(text: string, draft?: string): string {
-  const out = sanitizeVariant(text, { keepLeadingMarker: draft ? startsWithListMarker(draft) : false });
+  const out = sanitizeVariant(text, {
+    keepLeadingMarker: draft ? startsWithListMarker(draft) : false,
+    keepOuterQuotes: draft ? /^\s*["“]/.test(draft) : false,
+  });
   return draft ? restoreTokenCase(fitDraftLayout(out, draft), draft) : out;
 }
 
