@@ -13,6 +13,14 @@ export const VARIANT_SEPARATOR = '===VARIANT===';
 /** 宽松版分隔符：容忍大小写与空格差异，仅在流结束后兜底使用 */
 const LOOSE_SEPARATOR_RE = /\n?[ \t]*={2,}[ \t]*VARIANT[ \t]*={2,}[ \t]*\n?/gi;
 
+/**
+ * 模型偶尔把分隔符缩写成独占一行的等号串（`===`、`====`）。
+ * 只认“整行只有等号”的写法，正文里的 `a === b` 不受影响；单版本人设不做这种兜底（那多半就是正文）。
+ * 流进行中只认后面已经跟着换行的等号行：行尾半截的等号串可能正是 ===VARIANT=== 的开头，交给 stripPartialSeparator。
+ */
+const BARE_SEPARATOR_STREAM_RE = /(^|\n)[ \t]*={2,}[ \t]*(?=\n)/g;
+const BARE_SEPARATOR_FINAL_RE = /(^|\n)[ \t]*={2,}[ \t]*(?=\n|$)/g;
+
 /** 单个推文送入 prompt 的上限，避免长推文（X 长文可达 25k 字符）撑爆上下文 */
 export const MAX_TWEET_CHARS = 1500;
 /** 单个草稿送入 prompt 的上限 */
@@ -70,7 +78,7 @@ export function buildProtocolSuffix(persona: Persona, charLimit = persona.maxCha
       ? ' Make the versions genuinely different in angle and phrasing instead of rewording the same template.'
       : '';
   return (
-    `Output exactly ${persona.variants} distinct versions separated by ${VARIANT_SEPARATOR} on its own line. ` +
+    `Output exactly ${persona.variants} distinct versions separated by ${VARIANT_SEPARATOR} on its own line, written exactly like that (including the word VARIANT). ` +
     `No numbering, no markdown quotes, no surrounding quotation marks, no explanations. ` +
     `Keep each version under ${charLimit} characters.${variety}`
   );
@@ -255,6 +263,7 @@ export function polishVariant(text: string, draft?: string): string {
  * - 流进行中（final=false）：末尾若恰好停在分隔符中间（如 `===VAR`），把这段半截分隔符裁掉，
  *   避免屏幕上闪现 `===VA` 这类乱码。
  * - 流结束（final=true）：额外用宽松正则兜底，吸收模型输出的分隔符变体。
+ * - 两种状态下，标准分隔符不够数时都会把独占一行的 `===` 当作分隔符（见 splitParts）。
  * - 不足 count 个时用空串补齐，保证渲染行数稳定、不抖动。
  * - draft：母语草稿（composer 模式传入），每个版本按它的版式做兜底修正。
  */
@@ -263,12 +272,10 @@ export function splitVariants(raw: string, count: number, final = false, draft?:
   const blanks = (): string[] => Array.from({ length: total }, () => '');
   if (!raw.trim()) return blanks();
 
-  let parts = raw.split(VARIANT_SEPARATOR);
+  let parts = splitParts(raw, total, final);
   if (!final) {
     const last = parts.length - 1;
     parts = parts.map((part, i) => (i === last ? stripPartialSeparator(part) : part));
-  } else {
-    parts = raw.replace(LOOSE_SEPARATOR_RE, `\n${VARIANT_SEPARATOR}\n`).split(VARIANT_SEPARATOR);
   }
 
   let cleaned = parts.map((part) => polishVariant(part, draft));
@@ -278,6 +285,28 @@ export function splitVariants(raw: string, count: number, final = false, draft?:
 
   // 多给的不展示，缺的补空位
   return [...cleaned.slice(0, total), ...Array.from({ length: total - cleaned.length }, () => '')];
+}
+
+/**
+ * 按分隔符切成原始片段（不做清理）。
+ * 优先按标准写法切；不够数时再依次用宽松写法（仅流结束）和独占一行的等号串兜底。
+ * 标准分隔符已经够数时不再兜底，正文里出现的等号串当内容保留。
+ */
+function splitParts(raw: string, total: number, final: boolean): string[] {
+  const text = normalizeNewlines(raw);
+  const canonical = final ? text.replace(LOOSE_SEPARATOR_RE, `\n${VARIANT_SEPARATOR}\n`) : text;
+  const parts = canonical.split(VARIANT_SEPARATOR);
+  if (total > 1 && parts.length < total) {
+    return canonical
+      .replace(final ? BARE_SEPARATOR_FINAL_RE : BARE_SEPARATOR_STREAM_RE, `$1\n${VARIANT_SEPARATOR}`)
+      .split(VARIANT_SEPARATOR);
+  }
+  return parts;
+}
+
+/** 流进行中已经开始接收文本的候选位数（已识别的分隔符数 + 1），用来定位闪烁光标 */
+export function startedVariants(raw: string, count: number): number {
+  return splitParts(raw, Math.max(1, count), false).length;
 }
 
 /** 行尾的半截分隔符：`=`、`===`、`===VA`、`=== VARI`，以及大小写变体的开头 */

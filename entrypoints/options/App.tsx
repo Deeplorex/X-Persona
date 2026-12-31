@@ -1,11 +1,12 @@
 /**
- * 独立配置页：API 配置（BYOK）、人设管理、入口开关、配置备份、中英文界面切换。
+ * 独立配置页：API 配置（选服务商 → 填 Key → 选模型）、人设管理、入口开关、配置备份、中英文界面切换。
  * 极简双栏（标签 | 控件），最大内容宽度 680px。
  */
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { browser } from 'wxt/browser';
 import { cn } from '@/lib/cn';
 import { getMessages, resolveUiLocale, type Messages } from '@/lib/i18n';
+import { CUSTOM_PROVIDER_ID, PROVIDERS, isPresetModel, providerFromBaseUrl } from '@/lib/providers';
 import {
   buildExportBundle,
   DEFAULT_API_BASE_URL,
@@ -18,16 +19,8 @@ import type { ApiConfig, ExtensionSettings, TestConnectionResult, UiLocale } fro
 import { Field, Note, Section, Toggle } from './controls';
 import { PILL_COUNT, PersonaManager } from './PersonaManager';
 
-const MODEL_SUGGESTIONS = [
-  'deepseek-chat',
-  'deepseek-reasoner',
-  'gpt-4o-mini',
-  'gpt-4.1-mini',
-  'gemini-2.5-flash',
-  'claude-haiku-4-5',
-  'qwen-plus',
-  'glm-4.5-air',
-];
+/** 模型下拉里「其他模型」那一项的值：选中后改为手动填写 */
+const CUSTOM_MODEL_OPTION = '__custom__';
 
 type Tone = 'muted' | 'danger' | 'success';
 
@@ -37,6 +30,12 @@ function sameApi(a: ApiConfig, b: ApiConfig): boolean {
     a.apiKey.trim() === b.apiKey &&
     a.model.trim() === b.model
   );
+}
+
+/** 自定义网关，或预设服务商里不在常用列表中的模型：都要手动填写 */
+function usesCustomModel(config: ApiConfig): boolean {
+  const preset = providerFromBaseUrl(config.apiBaseUrl);
+  return preset.id === CUSTOM_PROVIDER_ID || !isPresetModel(preset, config.model);
 }
 
 export default function App() {
@@ -274,32 +273,64 @@ function ApiSection({
   onSave: (form: ApiConfig) => Promise<ExtensionSettings>;
 }) {
   const [form, setForm] = useState<ApiConfig>(toForm(saved));
+  // 「其他模型」手动填写态；选回预设模型时退出
+  const [customModel, setCustomModel] = useState(() => usesCustomModel(saved));
   const [showKey, setShowKey] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [testing, setTesting] = useState(false);
   const [result, setResult] = useState<TestConnectionResult | null>(null);
+  // 上一次手填的网关地址：从预设服务商切回「自定义」时恢复，不用重新找
+  const lastCustomUrl = useRef('');
 
   // 已保存的 API 配置在别处发生变化（保存成功 / 导入）时，把表单拉回与存储一致；
   // 只保存人设、切换开关、切换语言不会触发，未保存的输入不会被冲掉
   const savedSignature = `${saved.apiBaseUrl}\u0000${saved.apiKey}\u0000${saved.model}`;
   useEffect(() => {
     setForm(toForm(saved));
+    setCustomModel(usesCustomModel(saved));
+    rememberCustomUrl(saved.apiBaseUrl);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [savedSignature]);
 
+  // 服务商由地址反推：选预设 → 地址随之固定；把地址改成别处 → 自动落到「自定义」
+  const provider = providerFromBaseUrl(form.apiBaseUrl);
+  const isCustom = provider.id === CUSTOM_PROVIDER_ID;
+  const presetModels = provider.models;
+  const modelSelectValue =
+    customModel || !presetModels.includes(form.model) ? CUSTOM_MODEL_OPTION : form.model;
+
   const dirty = !sameApi(form, toForm(saved));
 
+  function rememberCustomUrl(url: string) {
+    const trimmed = url.trim();
+    if (trimmed && providerFromBaseUrl(trimmed).id === CUSTOM_PROVIDER_ID) lastCustomUrl.current = trimmed;
+  }
+
   const update = (patch: Partial<ApiConfig>) => {
+    if (patch.apiBaseUrl !== undefined) rememberCustomUrl(patch.apiBaseUrl);
     setForm((prev) => ({ ...prev, ...patch }));
     setError(null);
     setResult(null);
+  };
+
+  const selectProvider = (id: string) => {
+    if (id === CUSTOM_PROVIDER_ID) {
+      // 切到自定义：地址换回上次手填的（首次为空），模型保留给用户自己改
+      update({ apiBaseUrl: lastCustomUrl.current });
+      return;
+    }
+    const preset = PROVIDERS.find((item) => item.id === id);
+    if (!preset) return;
+    setCustomModel(false);
+    update({ apiBaseUrl: preset.baseUrl, model: preset.models[0] ?? '' });
   };
 
   const save = async () => {
     const apiBaseUrl = form.apiBaseUrl.trim();
     const apiKey = form.apiKey.trim();
     const model = form.model.trim();
-    if (!/^https?:\/\/\S+$/i.test(apiBaseUrl)) return setError(m.invalidBaseUrl);
+    // 预设服务商的地址是固定的，只有自定义网关才需要校验
+    if (isCustom && !/^https?:\/\/\S+$/i.test(apiBaseUrl)) return setError(m.invalidBaseUrl);
     if (!apiKey) return setError(m.missingApiKey);
     if (!model) return setError(m.missingModel);
     const next = await onSave({ apiBaseUrl, apiKey, model });
@@ -322,23 +353,77 @@ function ApiSection({
     }
   };
 
+  const customModelInput = (autoFocus: boolean) => (
+    <input
+      id="xp-custom-model"
+      className="xp-input font-mono"
+      spellCheck={false}
+      autoComplete="off"
+      autoFocus={autoFocus}
+      value={form.model}
+      placeholder={m.modelCustomPlaceholder}
+      onChange={(event) => update({ model: event.target.value })}
+    />
+  );
+
   return (
     <>
       <Section title={m.apiTitle} description={m.apiDesc}>
-        <Field label={m.apiBaseUrlLabel} hint={m.apiBaseUrlHint}>
-          <input
-            className="xp-input font-mono"
-            spellCheck={false}
-            autoComplete="off"
-            value={form.apiBaseUrl}
-            placeholder={DEFAULT_API_BASE_URL}
-            onChange={(event) => update({ apiBaseUrl: event.target.value })}
-          />
+        <Field label={m.providerLabel} hint={m.providerHint}>
+          <select
+            id="xp-provider"
+            className="xp-input"
+            value={provider.id}
+            onChange={(event) => selectProvider(event.target.value)}
+          >
+            {PROVIDERS.map((preset) => (
+              <option key={preset.id} value={preset.id}>
+                {preset.name}
+              </option>
+            ))}
+            <option value={CUSTOM_PROVIDER_ID}>{m.customProvider}</option>
+          </select>
         </Field>
 
-        <Field label={m.apiKeyLabel} hint={m.apiKeyHint}>
+        {isCustom && (
+          <Field label={m.apiBaseUrlLabel} hint={m.apiBaseUrlHint}>
+            <input
+              id="xp-base-url"
+              className="xp-input font-mono"
+              spellCheck={false}
+              autoComplete="off"
+              value={form.apiBaseUrl}
+              placeholder={DEFAULT_API_BASE_URL}
+              onChange={(event) => update({ apiBaseUrl: event.target.value })}
+            />
+          </Field>
+        )}
+
+        <Field
+          label={m.apiKeyLabel}
+          hint={
+            <>
+              {m.apiKeyHint}
+              {provider.consoleUrl && (
+                <>
+                  {' '}
+                  {m.getKeyAt}
+                  <a
+                    className="text-[var(--x-accent)] underline"
+                    href={provider.consoleUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    {new URL(provider.consoleUrl).hostname}
+                  </a>
+                </>
+              )}
+            </>
+          }
+        >
           <div className="flex gap-[8px]">
             <input
+              id="xp-api-key"
               className="xp-input font-mono"
               type={showKey ? 'text' : 'password'}
               spellCheck={false}
@@ -358,22 +443,35 @@ function ApiSection({
           </div>
         </Field>
 
-        <Field label={m.modelLabel} hint={m.modelHint}>
+        <Field label={m.modelLabel} hint={isCustom ? m.modelCustomHint : m.modelHint}>
           <div className="flex flex-col gap-[8px]">
             <div className="flex gap-[8px]">
-              <input
-                className="xp-input font-mono"
-                list="xp-model-suggestions"
-                spellCheck={false}
-                autoComplete="off"
-                value={form.model}
-                onChange={(event) => update({ model: event.target.value })}
-              />
-              <datalist id="xp-model-suggestions">
-                {MODEL_SUGGESTIONS.map((name) => (
-                  <option key={name} value={name} />
-                ))}
-              </datalist>
+              {presetModels.length > 0 ? (
+                <select
+                  id="xp-model"
+                  className="xp-input font-mono"
+                  value={modelSelectValue}
+                  onChange={(event) => {
+                    if (event.target.value === CUSTOM_MODEL_OPTION) {
+                      setCustomModel(true);
+                      setError(null);
+                      setResult(null);
+                    } else {
+                      setCustomModel(false);
+                      update({ model: event.target.value });
+                    }
+                  }}
+                >
+                  {presetModels.map((name) => (
+                    <option key={name} value={name}>
+                      {name}
+                    </option>
+                  ))}
+                  <option value={CUSTOM_MODEL_OPTION}>{m.customModel}</option>
+                </select>
+              ) : (
+                customModelInput(false)
+              )}
               <button
                 type="button"
                 className="xp-btn xp-btn-secondary xp-btn-sm shrink-0"
@@ -383,6 +481,7 @@ function ApiSection({
                 {testing ? m.testingBtn : m.testBtn}
               </button>
             </div>
+            {presetModels.length > 0 && modelSelectValue === CUSTOM_MODEL_OPTION && customModelInput(true)}
             {result &&
               (result.ok ? (
                 <Note tone="success">

@@ -10,6 +10,7 @@ import { browser } from 'wxt/browser';
 import { getMessages, resolveUiLocale } from '@/lib/i18n';
 import {
   buildHeaders,
+  buildRequestBody,
   chatCompletionsUrl,
   extractFullText,
   httpErrorMessage,
@@ -97,7 +98,7 @@ async function testConnection(config?: ApiConfig): Promise<TestConnectionResult>
       const response = await fetch(chatCompletionsUrl(apiBaseUrl), {
         method: 'POST',
         headers: buildHeaders(apiKey, false),
-        body: JSON.stringify({ model, messages: [{ role: 'user', content: 'ping' }], stream: false }),
+        body: buildRequestBody(model, [{ role: 'user', content: 'ping' }], false),
         signal: controller.signal,
       });
       if (!response.ok) {

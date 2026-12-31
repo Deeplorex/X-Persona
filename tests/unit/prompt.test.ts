@@ -11,6 +11,7 @@ import {
   oneLine,
   sanitizeVariant,
   splitVariants,
+  startedVariants,
   VARIANT_SEPARATOR,
 } from '@/lib/prompt';
 import { DEFAULT_PERSONAS } from '@/lib/storage';
@@ -23,6 +24,7 @@ describe('输出协议后缀', () => {
     const suffix = buildProtocolSuffix(indie);
     expect(suffix).toContain('exactly 3 distinct versions');
     expect(suffix).toContain(`separated by ${sep}`);
+    expect(suffix).toContain('including the word VARIANT');
     expect(suffix).toContain('under 280 characters');
     expect(suffix).toMatch(/no numbering/i);
   });
@@ -234,6 +236,37 @@ describe('splitVariants（流式安全拆分）', () => {
 
   it('流结束后用宽松规则吸收分隔符变体', () => {
     expect(splitVariants('A\n=== variant ===\nB\n===Variant===\nC', 3, true)).toEqual(['A', 'B', 'C']);
+  });
+
+  it('模型把分隔符缩写成单独一行 ===：流式与结束态都照样拆开', () => {
+    expect(splitVariants('A\n===\nB\n===\nC', 3, true)).toEqual(['A', 'B', 'C']);
+    // 流进行中：只认已经写完整的等号行，行尾半截的等号串留给 stripPartialSeparator
+    expect(splitVariants('A\n===\nB\n===\nC', 3)).toEqual(['A', 'B', 'C']);
+    expect(splitVariants('A\n===\nB\n===\n', 3)).toEqual(['A', 'B', '']);
+    expect(splitVariants('A\n===\nB\n===', 3)).toEqual(['A', 'B', '']);
+    expect(startedVariants('A\n===\nB\n===', 3)).toBe(2);
+    expect(startedVariants('A\n===', 3)).toBe(1);
+    // 更长的等号串、缩进、首尾多出的分隔符、CRLF 都容忍
+    expect(splitVariants('=====\nA\n===\nB\n====', 2, true)).toEqual(['A', 'B']);
+    expect(splitVariants('A\n  ===  \nB', 2, true)).toEqual(['A', 'B']);
+    expect(splitVariants('A\r\n===\r\nB\r\n===\r\nC', 3, true)).toEqual(['A', 'B', 'C']);
+    // 模型顺手加的编号照样清掉
+    expect(splitVariants('1. A\n===\n2. B\n===\n3. C', 3, true)).toEqual(['A', 'B', 'C']);
+  });
+
+  it('标准写法与缩写混用时也能凑齐', () => {
+    expect(splitVariants(`A${sep}B\n===\nC`, 3, true)).toEqual(['A', 'B', 'C']);
+    expect(splitVariants(`A${sep}B\n===\nC`, 3)).toEqual(['A', 'B', 'C']);
+  });
+
+  it('正文里的等号不会被当成分隔符', () => {
+    // 行内的 === 是内容（比如 JS 的严格相等）
+    expect(splitVariants('a === b', 3, true)).toEqual(['a === b', '', '']);
+    // 单版本人设：整行 === 也当正文，不做兜底
+    expect(splitVariants('Title\n===\nbody', 1, true)).toEqual(['Title\n===\nbody']);
+    expect(splitVariants(`A${sep}Title\n===\nbody`, 2, true)).toEqual(['A', 'Title\n===\nbody']);
+    // 标准分隔符已经够数：版本正文里的 === 行原样保留，不再兜底
+    expect(splitVariants(`A${sep}B\n===\nB2${sep}C`, 3, true)).toEqual(['A', 'B\n===\nB2', 'C']);
   });
 
   it('流进行中变体分隔符尚未闭合时，其前缀不会漏进上一行', () => {

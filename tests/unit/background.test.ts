@@ -89,6 +89,8 @@ describe('background：一次性消息', () => {
     expect(url).toBe('https://saved.test/v1/chat/completions');
     expect((init.headers as Record<string, string>).Authorization).toBe('Bearer sk-saved');
     expect(body).toMatchObject({ model: 'saved-model', stream: false });
+    // 与正式生成共用请求体构造：不带 temperature，测试通过就意味着正式请求也能过
+    expect(body).not.toHaveProperty('temperature');
   });
 
   it('连通性测试优先使用配置页传入的未保存表单值', async () => {
@@ -139,6 +141,7 @@ describe('background：SSE 流式代理', () => {
     expect(url).toBe('https://api.deepseek.com/v1/chat/completions');
     expect((init.headers as Record<string, string>).Authorization).toBe('Bearer sk-stream');
     expect(body).toMatchObject({ model: 'm1', stream: true });
+    expect(body).not.toHaveProperty('temperature');
 
     const messages = body.messages as Array<{ role: string; content: string }>;
     expect(messages[0]?.role).toBe('system');

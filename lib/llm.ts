@@ -5,14 +5,21 @@
 import { getMessages } from './i18n';
 import type { ChatMessage, StreamResponse, UiLocale } from './types';
 
-/** 流式生成时略微抬高温度，让 3 个版本真正有差异 */
-const STREAM_TEMPERATURE = 0.9;
 /** 连通性测试 / 建连的超时（毫秒） */
 export const TEST_TIMEOUT_MS = 20_000;
 
 /** `https://api.deepseek.com/v1` + `chat/completions`，容忍末尾多余的斜杠 */
 export function chatCompletionsUrl(baseUrl: string): string {
   return `${baseUrl.trim().replace(/\/+$/, '')}/chat/completions`;
+}
+
+/**
+ * chat/completions 的请求体。连通性测试与正式生成共用，保证“测试通过 = 正式生成也能过”。
+ * 刻意不带 temperature 等采样参数：OpenAI 的推理模型（o 系列、GPT-5）只接受默认值，
+ * 传 0.9 会直接 400。各家默认温度本就是 1 左右，版本差异靠 prompt 里的差异化要求。
+ */
+export function buildRequestBody(model: string, messages: ChatMessage[], stream: boolean): string {
+  return JSON.stringify({ model, messages, stream });
 }
 
 export function buildHeaders(apiKey: string, stream: boolean): Record<string, string> {
@@ -196,7 +203,7 @@ export async function streamChat(params: StreamChatParams): Promise<void> {
     const response = await fetchImpl(chatCompletionsUrl(apiBaseUrl), {
       method: 'POST',
       headers: buildHeaders(apiKey, true),
-      body: JSON.stringify({ model, messages, stream: true, temperature: STREAM_TEMPERATURE }),
+      body: buildRequestBody(model, messages, true),
       signal,
     });
 

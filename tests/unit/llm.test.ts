@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   buildHeaders,
+  buildRequestBody,
   chatCompletionsUrl,
   createSseParser,
   extractDelta,
@@ -40,6 +41,14 @@ describe('chatCompletionsUrl / buildHeaders', () => {
       Accept: 'text/event-stream',
     });
     expect(buildHeaders('sk-1', false)).not.toHaveProperty('Accept');
+  });
+});
+
+describe('buildRequestBody', () => {
+  it('只带 model / messages / stream，不带 temperature 等采样参数（OpenAI 推理模型只接受默认温度）', () => {
+    const body = JSON.parse(buildRequestBody('m', [{ role: 'user', content: 'ping' }], false)) as Record<string, unknown>;
+    expect(Object.keys(body).sort()).toEqual(['messages', 'model', 'stream']);
+    expect(body).toMatchObject({ model: 'm', stream: false, messages: [{ role: 'user', content: 'ping' }] });
   });
 });
 
@@ -155,7 +164,10 @@ describe('streamChat', () => {
     const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe('https://api.test/v1/chat/completions');
     expect((init.headers as Record<string, string>).Authorization).toBe('Bearer sk-1');
-    expect(JSON.parse(init.body as string)).toMatchObject({ model: 'm', stream: true });
+    const body = JSON.parse(init.body as string) as Record<string, unknown>;
+    expect(body).toMatchObject({ model: 'm', stream: true });
+    // 传 temperature 会让 OpenAI 的推理模型直接 400（"does not support 0.9"）
+    expect(body).not.toHaveProperty('temperature');
   });
 
   it('JSON 被拆到多个网络分片时仍能解析', async () => {
