@@ -125,17 +125,18 @@ tests/
 
 - **Secret Isolation** — `apiKey` is stored exclusively under `xpersona:secrets`; content scripts only receive `PublicSettings` (`hasApiKey: boolean`). All API calls run inside the background service worker, and disconnecting the port immediately triggers `AbortController.abort()`.
 - **Flicker-Free Streaming Split** — Prompts delimit variants with `===VARIANT===`; the client splits incrementally without exposing partial delimiters.
-- **Resilient Draft.js Insertion** — Focuses the editor → selects all → waits for `selectionchange` → dispatches a synthetic `paste`, verifying the editor text after each step. Automatically falls back to `execCommand('insertText')`, and copies to clipboard if both fail.
+- **React-Safe Textarea Insertion** — X's rewritten web app (late 2025) replaced the Draft.js editor with a native, React-controlled `<textarea>`. X-Persona writes through the prototype `value` setter (bypassing React's value tracker) and dispatches a bubbling `input` event, then verifies the editor's actual value; `execCommand('insertText')` is the fallback, and the clipboard the last resort.
 - **Style Isolation** — All popover dimensions use `px` (X sets `<html>` to `15px`, breaking `rem`) and avoid `@property`-dependent Tailwind utilities that do not resolve inside Shadow DOM.
 - **Prompt Injection Defense** — Tweet mode wraps original post text in `<<<POST … POST>>>` and instructs the model to treat it strictly as data. Composer mode in reply dialogs uses the parent post solely for language detection, never sending it to the LLM.
-- **Quote Mode Flow** — Reply vs. Quote adjusts both framing and character budget (subtracting 23 chars for the quoted link). Quote insertion drives X's native Retweet → Quote menu flow; if quoting is restricted, the popover stays open with the generated candidates preserved so you can retry or click **Switch to Reply** without spending extra tokens.
+- **Quote Mode Flow** — Reply vs. Quote adjusts both framing and character budget (subtracting 23 chars for the quoted link). Quote insertion drives X's native Repost → Quote menu flow; if quoting is restricted, the popover stays open with the generated candidates preserved so you can retry or click **Switch to Reply** without spending extra tokens.
 
 ## Known Limitations
 
 - The character counter uses Unicode code points and does not double-count CJK characters the way X does.
 - Long posts truncated behind "Show more" only expose their rendered text.
-- Quote insertion depends on X's repost menu (`data-testid="retweet"`, `role="menuitem"`). Non-English X UIs are matched via localized regex patterns and a fallback heuristic; adjust `SEL` in `entrypoints/content/dom-utils.ts` if X changes its markup.
-- On very narrow viewports where the composer icon bar scrolls horizontally, the injected button sits at the end of the list.
+- Quote insertion depends on X's repost menu (`[data-engagement-action="retweet"]`, `[role="menuitem"]`). Non-English X UIs are matched via localized regex patterns and a fallback heuristic; adjust `SEL` in `entrypoints/content/dom-utils.ts` if X changes its markup. The current selectors target the rewritten X web app (`data-composer`, `data-truncated-list`, `data-engagement-action`, React `useId` suffixes like `-text` / `-counts`) — the pre-2025 `data-testid`-based markup is no longer supported.
+- On the status detail page the main post has no action-bar counts, so no tweet button is injected there; use the inline reply composer's toolbar button instead.
+- The composer button is placed right after X's icon bar (as its sibling, before the *Who can reply* control). X sizes that bar to its content and collapses overflow into "More", so on narrow viewports the button stays put while X's own icons are the ones that fold away.
 - Language detection uses scripts and stopwords; very short non-English Latin posts may fall back to English (with an `auto` hint passed to the model). Traditional Chinese is grouped with Chinese.
 - Layout post-processing can deterministically remove *extra* blank lines or unwanted line splits, while missing blank lines and emoji placement rely on prompt adherence.
-- Automated E2E tests run against a simulated X DOM with a stateful Draft.js mock; verify against live `x.com` after major X UI updates.
+- Automated E2E tests run against a simulated copy of the rewritten X DOM (controlled-textarea mock); verify against live `x.com` after major X UI updates.

@@ -1,16 +1,31 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="light" data-app-language="en">
   <head>
     <meta charset="utf-8" />
     <title>X（E2E 模拟页）</title>
     <style>
-      /* 复刻 X 的关键布局特征：body 内联背景色决定主题、600px 居中时间线、Draft.js 的 DOM 结构 */
+      /* 复刻新版 X（2025 末重写）的关键布局特征：
+         - 主题写在 <html data-theme="light|dark">，body 背景随之变化；
+         - 发帖框是 [data-composer] 里的原生 textarea，受 React 控制；
+         - 图标行是 [data-truncated-list]，每个图标包在 [data-truncated-item] 里；
+         - 推文卡片是 article，正文带 useId 后缀 -text，操作栏是 role=group + -counts，
+           回复 / 转推 / 点赞三列 flex-1 等宽、固定 20px 高，收藏 / 分享在尾部 shrink-0。 */
+      html {
+        color-scheme: light;
+      }
+      html[data-theme="dark"] {
+        color-scheme: dark;
+      }
       body {
         margin: 0;
         font-family: -apple-system, "Segoe UI", Roboto, sans-serif;
         font-size: 15px;
         background-color: rgb(255, 255, 255);
         color: #0f1419;
+      }
+      html[data-theme="dark"] body {
+        background-color: rgb(0, 0, 0);
+        color: #e7e9ea;
       }
       button {
         font: inherit;
@@ -23,51 +38,79 @@
         max-width: 600px;
         margin: 0 auto;
       }
-      article[data-testid="tweet"] {
+      article {
         padding: 12px;
         border-bottom: 1px solid #eff3f4;
       }
-      .group {
+      .counts {
         display: flex;
-        gap: 56px;
+        align-items: center;
+        justify-content: space-between;
+        height: 20px;
+        min-height: 20px;
         margin-top: 8px;
+      }
+      .col {
+        flex: 1 1 0;
+        min-width: 0;
+      }
+      .tail {
+        display: flex;
+        flex-shrink: 0;
+        align-items: center;
+      }
+      .contents {
+        display: contents;
+      }
+      .x-engagement-button {
+        display: inline-flex;
+        align-items: center;
+        height: 20px;
+        color: #536471;
+        transition: color 0.2s ease;
       }
       .composer {
         padding: 8px 12px;
       }
-      .editor {
+      .composer textarea,
+      [role="dialog"] textarea {
+        box-sizing: border-box;
+        width: 100%;
         min-height: 52px;
         padding: 8px;
         border: 1px solid #cfd9de;
         border-radius: 16px;
         outline: none;
+        font: inherit;
+        resize: none;
+        background: transparent;
+        color: inherit;
       }
-      .toolbar {
+      .truncated-list {
         display: flex;
         align-items: center;
-        justify-content: space-between;
-        padding: 4px 8px;
-      }
-      .icon-group {
-        display: flex;
         gap: 4px;
       }
-      .icon-group [role="button"] {
-        width: 34px;
-        height: 34px;
-        border-radius: 50%;
+      .truncated-list [data-slot="xds-button"] {
+        width: 36px;
+        height: 36px;
+        border-radius: 9999px;
         background: #1d9bf0;
         color: #fff;
         display: flex;
         align-items: center;
         justify-content: center;
       }
-      .toolbar > button {
+      .post-button {
         background: #1d9bf0;
         color: #fff;
         border-radius: 9999px;
         padding: 8px 16px;
         font-weight: 700;
+        font-size: 15px;
+      }
+      .post-button[disabled] {
+        opacity: 0.5;
       }
       [role="dialog"] {
         position: fixed;
@@ -80,6 +123,30 @@
         border-radius: 16px;
         box-shadow: 0 0 15px rgba(101, 119, 134, 0.4);
       }
+      html[data-theme="dark"] [role="dialog"] {
+        background: #000;
+      }
+      [role="menu"] {
+        position: fixed;
+        top: 120px;
+        left: 40%;
+        z-index: 20;
+        min-width: 180px;
+        padding: 6px 0;
+        background: #fff;
+        color: #0f1419;
+        border: 1px solid #cfd9de;
+        border-radius: 14px;
+      }
+      [role="menuitem"] {
+        padding: 10px 16px;
+      }
+      .replying-to {
+        display: flex;
+        gap: 4px;
+        color: #1d9bf0;
+        margin-top: 8px;
+      }
     </style>
   </head>
   <body>
@@ -88,248 +155,145 @@
       (() => {
         "use strict";
 
-        /**
-         * 仿 Draft.js 的最小编辑器。
-         * 关键特征与 X 的实现一致：
-         * - 文本存在内部状态（blocks）里，DOM 只是状态的渲染结果；
-         * - paste 走内部状态里的 selection（可能滞后于 DOM selection）；
-         * - 用户键入触发可取消的 beforeinput：直接读取 DOM selection 写入状态（Draft.js 0.11 路径）；
-         * - 浏览器直接改了 DOM（如 execCommand，实测只派发不可取消的 input 事件）时，
-         *   在 input 事件里按 DOM 回同步状态（Draft.js 的 editOnInput 路径）。
-         * legacy=true 时不响应 selectionchange（相当于旧版 React 的 onSelect 行为），
-         * 用来制造“程序化全选后状态还没同步”的脏场景，验证写入方的降级策略。
-         */
-        class DraftLike {
-          constructor(root, { legacy = false, initial = [""] } = {}) {
-            this.root = root;
-            this.legacy = legacy;
-            this.blocks = initial.slice();
-            this.selection = { anchor: { block: 0, offset: 0 }, focus: { block: 0, offset: 0 } };
-            this.log = [];
-            this.key = Math.random().toString(36).slice(2, 7);
-
-            root.addEventListener("paste", (event) => this.onPaste(event));
-            root.addEventListener("beforeinput", (event) => this.onBeforeInput(event));
-            root.addEventListener("input", () => this.reconcileFromDom());
-            // 旧版 React 的 onSelect 只在 keyup / mouseup 之后触发
-            const sync = () => this.syncSelectionFromDom();
-            root.addEventListener("keyup", sync);
-            root.addEventListener("mouseup", sync);
-            root.addEventListener("focus", sync);
-            document.addEventListener("selectionchange", () => {
-              if (!this.legacy && document.activeElement === this.root) this.syncSelectionFromDom();
-            });
-            this.render();
-          }
-
-          get text() {
-            return this.blocks.join("\n");
-          }
-
-          blockEls() {
-            return Array.from(this.root.querySelectorAll('[data-block="true"]'));
-          }
-
-          /** DOM 位置 → (block 序号, 块内偏移) */
-          posFromDom(node, offset) {
-            const element = node.nodeType === 1 ? node : node.parentElement;
-            const blockEl = element && element.closest ? element.closest('[data-block="true"]') : null;
-            if (!blockEl) {
-              // 选区落在编辑器根节点上：视为整体开头或结尾
-              const last = this.blocks.length - 1;
-              return offset === 0
-                ? { block: 0, offset: 0 }
-                : { block: last, offset: this.blocks[last].length };
-            }
-            const range = document.createRange();
-            range.setStart(blockEl, 0);
-            range.setEnd(node, offset);
-            return { block: this.blockEls().indexOf(blockEl), offset: range.toString().length };
-          }
-
-          syncSelectionFromDom() {
-            const sel = window.getSelection();
-            if (!sel || !sel.rangeCount) return;
-            if (!this.root.contains(sel.anchorNode) || !this.root.contains(sel.focusNode)) return;
-            const anchor = this.posFromDom(sel.anchorNode, sel.anchorOffset);
-            const focus = this.posFromDom(sel.focusNode, sel.focusOffset);
-            if (anchor && focus) this.selection = { anchor, focus };
-          }
-
-          /** 把 DOM selection 摆到内部状态的 selection 上（渲染后调用） */
-          applySelectionToDom() {
-            const sel = window.getSelection();
-            if (!sel) return;
-            const domPos = ({ block, offset }) => {
-              const blockEl = this.blockEls()[block];
-              const span = blockEl && blockEl.querySelector('[data-text="true"]');
-              const textNode = span && span.firstChild;
-              if (!textNode) return span ? [span, 0] : [this.root, 0];
-              return [textNode, Math.min(offset, textNode.length)];
-            };
-            const range = document.createRange();
-            const [aNode, aOffset] = domPos(this.selection.anchor);
-            const [fNode, fOffset] = domPos(this.selection.focus);
-            range.setStart(aNode, aOffset);
-            range.setEnd(fNode, fOffset);
-            sel.removeAllRanges();
-            sel.addRange(range);
-          }
-
-          render() {
-            const html = this.blocks
-              .map(
-                (text, i) =>
-                  `<div data-block="true" data-offset-key="${this.key}-${i}-0"><div data-offset-key="${this.key}-${i}-0">` +
-                  `<span data-offset-key="${this.key}-${i}-0" data-text="true">${escapeHtml(text)}</span></div></div>`,
-              )
-              .join("");
-            this.root.innerHTML = `<div data-contents="true">${html}</div>`;
-            this.applySelectionToDom();
-          }
-
-          replaceRange(from, to, text) {
-            const head = this.blocks[from.block].slice(0, from.offset);
-            const tail = this.blocks[to.block].slice(to.offset);
-            const lines = (head + text + tail).split("\n");
-            const next = [...this.blocks.slice(0, from.block), ...lines, ...this.blocks.slice(to.block + 1)];
-            this.blocks = next.length ? next : [""];
-            const caret = { block: from.block + lines.length - 1, offset: lines[lines.length - 1].length - tail.length };
-            this.selection = { anchor: caret, focus: caret };
-            this.render();
-          }
-
-          onPaste(event) {
-            event.preventDefault();
-            const text = event.clipboardData ? event.clipboardData.getData("text/plain") : "";
-            const { anchor, focus } = this.selection; // 用的是内部状态里的 selection
-            const [from, to] = anchor.block < focus.block || (anchor.block === focus.block && anchor.offset <= focus.offset) ? [anchor, focus] : [focus, anchor];
-            this.log.push({ type: "paste", from, to, inserted: text.length });
-            this.replaceRange(from, to, text);
-          }
-
-          onBeforeInput(event) {
-            const type = event.inputType;
-            if (type !== "insertText" && type !== "insertLineBreak" && type !== "insertParagraph") return;
-            event.preventDefault();
-            this.syncSelectionFromDom(); // 这里直接读 DOM selection
-            const { anchor, focus } = this.selection;
-            const [from, to] = anchor.block < focus.block || (anchor.block === focus.block && anchor.offset <= focus.offset) ? [anchor, focus] : [focus, anchor];
-            const text = type === "insertText" ? event.data || "" : "\n";
-            this.log.push({ type: "beforeinput", inputType: type, from, to, inserted: text.length });
-            this.replaceRange(from, to, text);
-          }
-
-          reconcileFromDom() {
-            const domBlocks = this.blockEls().map((el) => el.textContent);
-            if (domBlocks.join("\n") !== this.blocks.join("\n")) {
-              this.blocks = domBlocks.length ? domBlocks : [""];
-              this.log.push({ type: "input-reconcile" });
-            }
-          }
-        }
-
         function escapeHtml(text) {
           return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
         }
 
         const root = document.getElementById("react-root");
+        const main = document.createElement("main");
         const timeline = document.createElement("div");
         timeline.className = "timeline";
-        root.appendChild(timeline);
+        root.appendChild(main);
+        main.appendChild(timeline);
 
-        const state = { editors: [], dialogs: [], quotes: [], openReplyCount: 0, repostCount: 0, quoteEnabled: true };
+        const state = { editors: [], dialogs: [], quotes: [], openReplyCount: 0, repostCount: 0, quoteEnabled: true, menuEscaped: 0 };
         window.__x = state;
 
-        function createComposer(container, options = {}) {
-          const editorEl = document.createElement("div");
-          editorEl.className = "editor";
-          editorEl.setAttribute("data-testid", "tweetTextarea_0");
-          editorEl.setAttribute("role", "textbox");
-          editorEl.setAttribute("aria-label", "Post text");
-          editorEl.setAttribute("spellcheck", "true");
-          editorEl.contentEditable = "true";
+        /** 切换主题：新版 X 的做法是改 <html data-theme>，body 背景跟着变（供背景色兜底路径使用） */
+        state.setTheme = (theme) => {
+          document.documentElement.setAttribute("data-theme", theme);
+          document.body.style.backgroundColor = theme === "dark" ? "rgb(0, 0, 0)" : "rgb(255, 255, 255)";
+        };
 
-          const toolbar = document.createElement("div");
-          toolbar.setAttribute("data-testid", "toolBar");
-          toolbar.className = "toolbar";
-          const tinySvg = '<svg width="18" height="18" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" /></svg>';
-          if (options.toolbarStyle === "scrollsnap") {
-            // X 现版本：图标各包一层容器，放进可横向滚动的列表；媒体按钮没有 testid，GIF / 投票也改了名
-            toolbar.innerHTML =
-              '<nav style="flex:1;min-width:0"><div data-testid="ScrollSnap-List" role="tablist" style="display:flex;gap:4px;overflow-x:auto">' +
-              ["<button aria-label='Add photos or video'>" + tinySvg + "</button>", "<button data-testid='gifSearchButton'>GIF" + tinySvg + "</button>", "<button data-testid='createPollButton'>Poll" + tinySvg + "</button>", "<button aria-label='Add emoji'>" + tinySvg + "</button>", "<button data-testid='scheduleOption'>Later" + tinySvg + "</button>", "<button data-testid='contentDisclosureButton'>Flag" + tinySvg + "</button>"]
-                .map((inner) => '<div role="presentation" style="display:flex;flex:0 0 auto"><div style="display:flex">' + inner + "</div></div>")
-                .join("") +
-              "</div></nav>" +
-              '<button data-testid="tweetButton" type="button">Post</button>';
-          } else {
-            // 旧版结构：图标组里一排按钮
-            toolbar.innerHTML =
-              '<div class="icon-group">' +
-              '<div role="button" data-testid="addButton" aria-label="Add photos or video">A</div>' +
-              '<div role="button" data-testid="gifButton" aria-label="Add a GIF">G</div>' +
-              '<div role="button" data-testid="emojiButton" aria-label="Add emoji">E</div>' +
-              "</div>" +
-              '<button data-testid="tweetButton" type="button">Post</button>';
+        const ICONS = ["Add media", "Add GIF", "Add emoji", "Add poll", "Schedule post", "Content Disclosures", "Add location"];
+
+        /**
+         * 仿 React 受控 textarea 的发帖框。
+         * 文本存在内部状态里，只在 input 事件时同步；提交按钮看的是状态而不是 DOM value——
+         * 直接改 .value 却不派发 input 事件，React 是不会理的。
+         */
+        function createComposer(container, { label = "What's happening?", action = "Post", iconCount = ICONS.length, icons = ICONS, composerRoot = null, register = false } = {}) {
+          const host = composerRoot || document.createElement("div");
+          if (!composerRoot) {
+            host.className = "composer";
+            container.appendChild(host);
           }
-          container.append(editorEl, toolbar);
+          host.setAttribute("data-composer", "v1");
 
-          const draft = new DraftLike(editorEl, options);
-          state.editors.push(draft);
-          return { editorEl, toolbar, draft };
+          const draft = { text: "", log: [], inputEvents: 0 };
+          const textarea = document.createElement("textarea");
+          textarea.setAttribute("aria-label", label);
+          textarea.setAttribute("placeholder", label);
+          textarea.setAttribute("aria-multiline", "true");
+          textarea.setAttribute("rows", "1");
+          const submit = document.createElement("button");
+          submit.type = "button";
+          submit.dataset.slot = "xds-button";
+          submit.className = "post-button";
+          submit.textContent = action;
+          submit.disabled = true;
+          textarea.addEventListener("input", () => {
+            draft.text = textarea.value;
+            draft.inputEvents += 1;
+            draft.log.push({ type: "input", value: textarea.value });
+            submit.disabled = !draft.text.trim();
+          });
+          draft.root = textarea;
+          draft.submit = submit;
+          /** 模拟用户键入一段草稿 */
+          draft.setText = (text) => {
+            textarea.value = text;
+            textarea.dispatchEvent(new Event("input", { bubbles: true }));
+          };
+
+          // 图标行：X 在每个图标前放一个“更多”折叠位（data-truncator），图标本身包在 data-truncated-item 里
+          const list = document.createElement("div");
+          list.setAttribute("data-truncated-list", `_r_${Math.random().toString(36).slice(2, 6)}_`);
+          for (let i = 0; i < iconCount; i += 1) {
+            const truncator = document.createElement("div");
+            truncator.setAttribute("data-truncator", String(i));
+            truncator.setAttribute("aria-label", "More");
+            truncator.hidden = true;
+            list.appendChild(truncator);
+            const item = document.createElement("div");
+            item.setAttribute("data-truncated-item", String(i + 1));
+            const icon = document.createElement("button");
+            icon.type = "button";
+            icon.setAttribute("data-slot", "xds-button");
+            icon.setAttribute("aria-label", icons[i] || `Icon ${i + 1}`);
+            icon.textContent = (icons[i] || "I").slice(0, 1);
+            item.appendChild(icon);
+            list.appendChild(item);
+          }
+          const footer = document.createElement("div");
+          footer.setAttribute("data-slot", "xds-modal-footer");
+          footer.style.cssText = "display:flex;align-items:center;justify-content:space-between";
+          footer.append(list, submit);
+          host.append(textarea, footer);
+          // 页面上的主发帖框登记到 state.editors，供测试读取 draft.text / setText
+          if (register) state.editors.push(draft);
+          return { host, editorEl: textarea, toolbar: list, draft };
         }
 
-        // 首页：顶部发帖框；详情页（/status/）：父推文 + 主推文 + 内联回复框，见下方布局
-        const isStatus = /\/status\/\d+/.test(location.pathname);
-        if (!isStatus) {
-          // 顶部发帖框（现代 React：selectionchange 会同步进状态）
-          const composer = document.createElement("div");
-          composer.className = "composer";
-          timeline.appendChild(composer);
-          state.main = createComposer(composer);
+        const replyingToRow = (handle) => `<div class="replying-to">Replying to<span>@${handle}</span></div>`;
+
+        /** 弹窗里的原帖副本：X 把它渲染成平铺的 div，没有 article 也没有链接 */
+        function postCopyHtml(data, { replying = true } = {}) {
+          return (
+            `<div><div data-post-avatar="true"><img alt="@${data.handle}"></div></div>` +
+            `<div><div><div><div>${escapeHtml(data.name)}</div><span>@${data.handle}</span><span>·2h</span></div>` +
+            `<div><span>${escapeHtml(data.text)}</span></div>` +
+            (data.quoted ? `<div><div><article><div><span>${escapeHtml(data.quoted)}</span></div></article></div></div>` : "") +
+            `</div>${replying ? replyingToRow(data.handle) : ""}`
+          );
         }
 
-        // 回复弹窗：延迟 300ms 才渲染出编辑器，用来验证轮询等待。
-        // 第一个弹窗用旧版 React 行为（selection 滞后）+ 预置一段旧草稿，验证写入方的降级策略；
-        // 之后的弹窗是现代行为，验证主路径。
-        function openReply(article) {
-          state.openReplyCount += 1;
+        function createDialog() {
           const dialog = document.createElement("div");
           dialog.setAttribute("role", "dialog");
+          dialog.setAttribute("data-open", "");
+          dialog.setAttribute("data-slot", "xds-modal-surface");
           dialog.setAttribute("aria-labelledby", "modal-header");
-          dialog.innerHTML = '<h1 id="modal-header" aria-label="Reply" style="font-size:20px;margin:0 0 12px">Reply</h1>';
-          const copy = article.cloneNode(true);
-          copy.querySelectorAll("button").forEach((button) => button.remove());
-          dialog.appendChild(copy);
-          const box = document.createElement("div");
-          box.className = "composer";
-          dialog.appendChild(box);
+          const form = document.createElement("form");
+          dialog.appendChild(form);
           document.body.appendChild(dialog);
-          const legacy = state.dialogs.length === 0;
+          return { dialog, form };
+        }
+
+        // 回复弹窗：延迟 300ms 才渲染出编辑器，用来验证轮询等待
+        function openReply(article) {
+          state.openReplyCount += 1;
+          const { dialog, form } = createDialog();
+          form.innerHTML = postCopyHtml(article.__data);
           setTimeout(() => {
-            // 第一个弹窗用 X 现版本的工具栏结构，其余用旧版结构，两种都覆盖到
-            const reply = createComposer(box, { legacy, initial: legacy ? ["draft reply"] : [""], toolbarStyle: legacy ? "scrollsnap" : "classic" });
-            if (legacy) reply.draft.selection = { anchor: { block: 0, offset: 0 }, focus: { block: 0, offset: 0 } };
+            const reply = createComposer(form, { label: "Post your reply", action: "Reply", composerRoot: dialog });
             reply.editorEl.focus();
             state.dialogs.push({ dialog, ...reply });
           }, 300);
         }
 
-        // 转推菜单 + 引用编辑器：复刻 X 的关键 testid（retweet / retweetConfirm）与 role=menuitem
+        // 转推菜单：menuitem 没有 testid，只能按文案认（Repost / Quote）
         function openRepostMenu(article) {
           state.repostCount += 1;
           const menu = document.createElement("div");
           menu.setAttribute("role", "menu");
-          menu.style.cssText =
-            "position:fixed;top:120px;left:40%;z-index:20;min-width:180px;padding:6px 0;background:#fff;border:1px solid #cfd9de;border-radius:14px";
           menu.innerHTML =
-            '<div role="menuitem" tabindex="0" data-testid="retweetConfirm" style="padding:10px 16px">Repost</div>' +
+            '<div role="menuitem" data-slot="xds-menu-item" tabindex="-1">Repost</div>' +
             // 没有引用权限时 X 不显示 Quote 项
-            (state.quoteEnabled ? '<div role="menuitem" tabindex="0" aria-label="Quote" style="padding:10px 16px">Quote</div>' : "");
+            (state.quoteEnabled ? '<div role="menuitem" data-slot="xds-menu-item" tabindex="-1">Quote</div>' : "");
           document.body.appendChild(menu);
           state.menu = menu;
-          const quote = menu.querySelector('[aria-label="Quote"]');
+          const quote = Array.from(menu.querySelectorAll('[role="menuitem"]')).find((el) => el.textContent.trim() === "Quote");
           if (quote)
             quote.addEventListener("click", () => {
               menu.remove();
@@ -344,19 +308,10 @@
           }
         });
         function openQuoteComposer(article) {
-          const dialog = document.createElement("div");
-          dialog.setAttribute("role", "dialog");
-          dialog.setAttribute("aria-labelledby", "modal-header");
-          dialog.innerHTML = '<h1 id="modal-header" aria-label="Quote" style="font-size:20px;margin:0 0 12px">Quote</h1>';
-          const copy = article.cloneNode(true);
-          copy.querySelectorAll("button").forEach((button) => button.remove());
-          dialog.appendChild(copy);
-          const box = document.createElement("div");
-          box.className = "composer";
-          dialog.appendChild(box);
-          document.body.appendChild(dialog);
+          const { dialog, form } = createDialog();
+          form.innerHTML = postCopyHtml(article.__data, { replying: false });
           setTimeout(() => {
-            const quote = createComposer(box);
+            const quote = createComposer(form, { label: "Add a comment", action: "Repost", composerRoot: dialog });
             quote.editorEl.focus();
             state.quotes.push({ dialog, ...quote });
           }, 300);
@@ -371,24 +326,50 @@
           "Shipped a feature on Friday. Nothing broke. Suspicious.",
           "Deleted 40% of our dependencies. Tests still green.",
         ];
-        function createTweet(i) {
+
+        function engagementHtml() {
+          return (
+            '<div class="col" data-engagement-action="reply"><button type="button" class="x-engagement-button" aria-label="2 Replies. Reply">2</button></div>' +
+            '<div class="col" data-engagement-action="retweet"><button type="button" class="x-engagement-button" aria-label="1 reposts. Repost">1</button></div>' +
+            '<div class="col" data-engagement-action="like"><button type="button" class="x-engagement-button" aria-label="3 Likes. Like">3</button></div>' +
+            '<div class="tail"><span class="contents" data-engagement-action="bookmark"><button type="button" class="x-engagement-button" aria-label="Bookmark"></button></span>' +
+            '<button type="button" data-engagement-action="share" class="x-engagement-button" aria-label="Share"></button></div>'
+          );
+        }
+
+        /** main=true：详情页的主推文——没有 role，没有 -counts 计数组和 -text 正文 id，但有操作按钮 */
+        function createTweet(i, { main = false } = {}) {
           const article = document.createElement("article");
-          article.setAttribute("data-testid", "tweet");
+          if (!main) article.setAttribute("role", "none");
           article.dataset.index = String(i);
+          // React useId() 的形态是 `_r_xxx`，X 在后面拼语义后缀：`-author` / `-time` / `-text` / `-counts`
+          const uid = `_r_${i.toString(36)}-`;
+          const handle = `handle_${i}`;
+          const text = texts[(i - 1) % texts.length];
+          // 第 5 条带一张被引用的卡片（嵌套 article，没有操作栏）
+          const quoted = i === 5 ? texts[2] : null;
+          article.__data = { handle, name: `Dev ${i}`, text, quoted };
           article.innerHTML =
-            `<div data-testid="User-Name" style="display:flex;gap:6px"><span><b>Dev ${i}</b></span><span>@handle_${i}</span><span>·2h</span></div>` +
-            `<div data-testid="tweetText">${texts[(i - 1) % texts.length]} <img alt="🚀" width="14" height="14"></div>`;
-          const group = document.createElement("div");
-          group.setAttribute("role", "group");
-          group.className = "group";
-          group.innerHTML =
-            '<button data-testid="reply" aria-label="Reply" type="button">Reply</button>' +
-            '<button data-testid="retweet" aria-label="Repost" type="button">Repost</button>' +
-            '<button aria-label="Like" type="button">Like</button>' +
-            '<button aria-label="Share" type="button">Share</button>';
-          article.appendChild(group);
-          group.querySelector('[data-testid="reply"]').addEventListener("click", () => openReply(article));
-          group.querySelector('[data-testid="retweet"]').addEventListener("click", () => openRepostMenu(article));
+            `<a href="/${handle}" tabindex="-1"><img alt="@${handle}"></a>` +
+            `<div id="${uid}author"><a href="/${handle}">${escapeHtml(`Dev ${i}`)}</a><a href="/${handle}">@${handle}</a>` +
+            `<a id="${uid}time" href="/${handle}/status/${1000 + i}">2h</a></div>` +
+            `<div class="text-body text-primary"><span${main ? "" : ` id="${uid}text"`}>${escapeHtml(text)} <img alt="🚀" width="14" height="14"></span></div>` +
+            (quoted ? `<div><div><article><a href="/quoted/status/1">Quoted</a><span>${escapeHtml(quoted)}</span></article></div></div>` : "");
+          if (main) {
+            const bar = document.createElement("div");
+            bar.innerHTML = engagementHtml();
+            article.appendChild(bar);
+          } else {
+            const group = document.createElement("div");
+            group.setAttribute("role", "group");
+            group.id = `${uid}counts`;
+            group.className = "counts";
+            group.setAttribute("aria-label", "2 replies, 1 reposts, 3 likes");
+            group.innerHTML = engagementHtml();
+            article.appendChild(group);
+            group.querySelector('[data-engagement-action="reply"] button').addEventListener("click", () => openReply(article));
+            group.querySelector('[data-engagement-action="retweet"] button').addEventListener("click", () => openRepostMenu(article));
+          }
           timeline.appendChild(article);
           return article;
         }
@@ -398,18 +379,23 @@
           for (let k = 0; k < n; k += 1) added.push(createTweet(++tweetCount));
           return added.length;
         };
+
+        // 首页：顶部发帖框；详情页（/status/）：父推文 + 主推文 + 内联回复框，再往下是回复列表
+        const isStatus = /\/status\/\d+/.test(location.pathname);
         if (isStatus) {
-          // 推文详情页：上方是父推文，主推文带 tabindex="-1"（X 只给聚焦的那一条加），
-          // 主推文下面是内联回复框，再往下是回复列表
           createTweet(++tweetCount);
-          const main = createTweet(++tweetCount);
-          main.setAttribute("tabindex", "-1");
+          const mainTweet = createTweet(++tweetCount, { main: true });
+          // 主推文的时间链接指向它自己：插件靠这个认出“当前页的主推文”
+          mainTweet.querySelector('[id$="-time"]').setAttribute("href", "/handle_2/status/99");
           const box = document.createElement("div");
-          box.className = "composer";
           timeline.appendChild(box);
-          state.main = createComposer(box);
+          state.main = createComposer(box, { label: "Post your reply", action: "Reply", register: true });
+          state.main.host.insertAdjacentHTML("afterbegin", replyingToRow("handle_2"));
           state.addTweets(5);
         } else {
+          const box = document.createElement("div");
+          timeline.appendChild(box);
+          state.main = createComposer(box, { register: true });
           state.addTweets(25);
         }
       })();

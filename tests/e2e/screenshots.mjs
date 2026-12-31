@@ -98,14 +98,22 @@ try {
     const rows = document.querySelector('xpersona-popover')?.shadowRoot?.querySelectorAll('.xp-rows > div');
     return rows && rows.length === 3 && !document.querySelector('xpersona-popover').shadowRoot.querySelector('.xp-progress');
   });
-  for (const [name, color] of [
-    ['popover-default', 'rgb(255, 255, 255)'],
-    ['popover-dim', 'rgb(21, 32, 43)'],
-    ['popover-lights-out', 'rgb(0, 0, 0)'],
+  for (const [name, theme, color] of [
+    ['popover-default', 'light', 'rgb(255, 255, 255)'],
+    ['popover-dim', null, 'rgb(21, 32, 43)'],
+    ['popover-lights-out', 'dark', 'rgb(0, 0, 0)'],
   ]) {
-    await page.evaluate((value) => {
-      document.body.style.backgroundColor = value;
-    }, color);
+    await page.evaluate(
+      ({ theme, color }) => {
+        // 新版 X 的主题写在 <html data-theme>；dim 是旧版遗留的档位，只能靠去掉属性后走背景色兜底
+        if (theme) window.__x.setTheme(theme);
+        else {
+          document.documentElement.removeAttribute('data-theme');
+          document.body.style.backgroundColor = color;
+        }
+      },
+      { theme, color },
+    );
     await page.waitForFunction((value) => {
       const panel = document.querySelector('xpersona-popover').shadowRoot.querySelector('.xp-popover');
       return getComputedStyle(panel).backgroundColor === value;
@@ -116,7 +124,7 @@ try {
 
   // 引用模式：分段开关切到「引用」（浮窗仍停在刚才那条英文推文上）
   await page.evaluate(() => {
-    document.body.style.backgroundColor = 'rgb(255, 255, 255)';
+    window.__x.setTheme('light');
   });
   await page.waitForFunction(() => document.querySelector('xpersona-popover').dataset.xpTheme === 'default');
   const settled = () =>

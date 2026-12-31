@@ -125,7 +125,7 @@ tests/
 
 - **密钥隔离**：`apiKey` 单独存放在 `xpersona:secrets`，内容脚本只读不含密钥的 `PublicSettings`（仅暴露 `hasApiKey`）。请求全部由 background 发起，端口断开即 `AbortController.abort()`。
 - **流式拆卡**：Prompt 约定使用 `===VARIANT===` 分隔多个版本，前端按字符串增量切分，半截分隔符不会闪现。
-- **Draft.js 稳健写入**：聚焦 → 全选 → 等 `selectionchange` 同步 → 派发合成 `paste`；每一步校验编辑器实际文本，失败自动降级到 `execCommand('insertText')`，仍失败则复制候选到剪贴板。
+- **React 受控 textarea 写入**：X 在 2025 末重写了 Web 前端，Draft.js 编辑器换成了 React 受控的原生 `<textarea>`。X-Persona 通过原型上的 `value` setter 绕过 React 的值追踪，再派发冒泡的 `input` 事件，并按编辑器实际值校验；失败退回 `execCommand('insertText')`，仍失败则复制候选到剪贴板。
 - **样式隔离**：浮窗尺寸全部使用 `px`（X 的 `<html>` 为 `15px`，`rem` 会失真），且不依赖 Shadow DOM 内不解析的 `@property` 工具类。
 - **防提示词注入**：tweet 模式将原帖夹在 `<<<POST … POST>>>` 中并声明仅作为数据；回复框内的入口 A 仅用被回复推文判断语种，不将其送入 Prompt。
 - **回复 ⇄ 引用**：切换会重新生成，引用字数预算会扣掉原帖链接占用的 23 个字符。上屏走 X 原生转推 → Quote 菜单流程；若无法打开（如受限推文），浮窗留在原地保留候选，支持“重试”或“改为回复”（不重复消耗 Token）。
@@ -134,8 +134,9 @@ tests/
 
 - 字数角标按 Unicode 码点计数，未按 X 的口径对中日韩字符加倍。
 - 带“显示更多”的长推文只取到已渲染部分。
-- 引用依赖 X 的转推菜单（`data-testid="retweet"`、`role="menuitem"`）。非英文界面通过文案正则与兜底逻辑匹配，若 X 改版请按 `entrypoints/content/dom-utils.ts` 的 `SEL` 调整。
-- 窗口极窄导致发帖工具栏图标行可横向滚动时，注入按钮在列表末尾。
+- 引用依赖 X 的转推菜单（`[data-engagement-action="retweet"]`、`[role="menuitem"]`）。非英文界面通过文案正则与兜底逻辑匹配，若 X 改版请按 `entrypoints/content/dom-utils.ts` 的 `SEL` 调整。当前选择器针对重写后的新版 X（`data-composer`、`data-truncated-list`、`data-engagement-action`、React `useId` 后缀 `-text` / `-counts`），不再支持 2025 之前基于 `data-testid` 的旧版结构。
+- 推文详情页的主推文没有操作栏计数，不会注入推文按钮；请用顶部内联回复框的工具栏按钮。
+- 发帖框按钮放在 X 图标行的紧后面（作为图标行的兄弟节点，排在“谁可回复”之前）。X 会把图标行固定为内容宽度并把溢出的图标收进“更多”，所以窗口变窄时被折叠的是 X 自己的图标，按钮位置不受影响。
 - 语种识别基于字符集和功能词，很短的非英语拉丁字母推文可能被判为英语（同时提示模型自行判断）；繁体中文归为中文。
 - 版式兜底仅确定性修复“多出来的”空行与拆行，缺失空行和表情位置依赖模型遵循 Prompt。
-- 自动化测试基于模拟 X DOM（含状态化仿 Draft.js 编辑器），X 大改版后建议在真实 `x.com` 上核对验收。
+- 自动化测试基于模拟的新版 X DOM（受控 textarea），X 大改版后建议在真实 `x.com` 上核对验收。
