@@ -6,7 +6,22 @@ import {
   shadowHostThemeCss,
   THEME_TOKENS,
   themeDeclarations,
+  themeFromDataTheme,
 } from '@/lib/theme';
+
+describe('themeFromDataTheme（新版 <html data-theme>：只有 Light / Dark 两档）', () => {
+  it.each([
+    ['dark', 'lights-out'],
+    ['light', 'default'],
+    // 取值不认识或属性缺失：返回 null，交给背景色识别兜底
+    ['dim', null],
+    ['', null],
+    [null, null],
+    [undefined, null],
+  ])('%s → %s', (value, expected) => {
+    expect(themeFromDataTheme(value)).toBe(expected);
+  });
+});
 
 describe('detectTheme（body 背景色 → X 三态主题）', () => {
   it.each([

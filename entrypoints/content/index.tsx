@@ -22,13 +22,13 @@ import {
 import { PopoverController } from './controller';
 import {
   collectTweetContext,
-  findComposerToolbar,
   findReplyContext,
   getActiveEditor,
   insertTextIntoEditor,
   openQuoteEditor,
   openReplyEditor,
   readEditorText,
+  SEL,
 } from './dom-utils';
 import { startEntryInjector, type EntryInjector } from './observer';
 import { Popover } from './Popover';
@@ -148,7 +148,7 @@ export default defineContentScript({
     }
 
     /**
-     * 选中版本后写回 X 编辑器。tweet 模式的编辑器由 `openTweetEditor` 先打开再传进来；
+     * 选中版本后写回 X 发帖框。tweet 模式的编辑器由 `openTweetEditor` 先打开再传进来；
      * 写不进去时至少把候选放进剪贴板，不让用户白等。
      */
     async function writeBack(payload: TriggerPayload, text: string, opened?: HTMLElement | null): Promise<void> {
@@ -156,7 +156,7 @@ export default defineContentScript({
         payload.mode === 'composer'
           ? (opened?.isConnected ? opened : (payload.editorEl?.isConnected ? payload.editorEl : null))
           : (opened?.isConnected ? opened : null);
-      if (editor && (await insertTextIntoEditor(editor, text))) return;
+      if (editor && insertTextIntoEditor(editor, text)) return;
       try {
         await navigator.clipboard.writeText(text);
       } catch {
@@ -171,10 +171,10 @@ export default defineContentScript({
       return payload.tweetAction === 'quote' ? openQuoteEditor(article) : openReplyEditor(article);
     }
 
-    /** 在聚焦的 X 编辑器上呼出浮窗（Cmd/Ctrl + Shift + K） */
+    /** 在聚焦的发帖框上呼出浮窗（Cmd/Ctrl + Shift + K）；浮窗锚在发帖框里的注入按钮上 */
     function openComposerFromEditor(editor: HTMLElement): void {
-      const toolbar = findComposerToolbar(editor);
-      const button = toolbar?.querySelector<HTMLElement>(`[${INJECTED_ATTR}="composer"]`) ?? null;
+      const composer = editor.closest<HTMLElement>(SEL.composer);
+      const button = composer?.querySelector<HTMLElement>(`[${INJECTED_ATTR}="composer"]`) ?? null;
       const anchor = button ?? editor;
       openPopover({
         mode: 'composer',

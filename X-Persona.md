@@ -12,7 +12,7 @@
 * **X 原生寄生感**：1:1 复刻 X 官方三态视觉（Lights Out / Dim / Default）、阴影层级与按钮 Hover 物理反馈，彻底杜绝花哨的 AI 渐变套壳感。
 * **纯本地与防风控**：API Key 与配置仅存本地 `chrome.storage.local`；插件只负责生成草稿并填入编辑器，**绝不自动点击发布按钮、绝不做批量自动回复**。
 * **MVP 边界**：
-  * **一期包含**：发帖/回复工具栏入口、信息流推文回复入口、全局三态自适应浮窗、SSE 流式 3 版本输出、Draft.js 无损写入、独立 Options 配置页、4 套内置分区人设、JSON 导入导出。
+  * **一期包含**：发帖/回复工具栏入口、信息流推文回复入口、全局三态自适应浮窗、SSE 流式 3 版本输出、React 受控 textarea 写入、独立 Options 配置页、4 套内置分区人设、JSON 导入导出。
   * **一期不做**：私信（DM）入口、云端账号同步、历史生成记录库、多轮对话追问。
 
 ---
@@ -21,10 +21,12 @@
 
 ### 2.1 双核心入口与业务流
 
+> 2025 末 X 重写了 Web 前端：不再输出 `data-testid`，发帖框从 Draft.js 换成了 React 受控的原生 `<textarea>`。下表及后文的 DOM 钩子均以新版为准。
+
 | 入口 | 注入位置 | 触发方式 | 上下文采集 | 上屏行为 |
 | :--- | :--- | :--- | :--- | :--- |
-| **入口 A：发帖/回复改写** | 发帖框/回复框工具栏 `[data-testid="toolBar"]` | 点击图标，或输入框聚焦时按 `Cmd/Ctrl + Shift + K` | 读取同级 `[data-testid="tweetTextarea_0"]` 中的母语草稿 | 选中版本后，直接替换当前输入框内容并关闭浮窗 |
-| **入口 B：信息流语境回复** | 推文卡片底部操作栏 `article[data-testid="tweet"] [role="group"]` | 点击推文操作栏右侧注入的图标 | 抓取该推文正文 `[data-testid="tweetText"]`、作者 Handle `[data-testid="User-Name"]`，自动识别语种 | 选中版本后，自动触发该推文原生回复按钮，轮询等待回复弹窗编辑器渲染完成，写入草稿并聚焦 |
+| **入口 A：发帖/回复改写** | 发帖框 `[data-composer]` 内图标行 `[data-truncated-list]` 的紧后面 | 点击图标，或输入框聚焦时按 `Cmd/Ctrl + Shift + K` | 读取同属一个 `[data-composer]` 的 `<textarea>` 中的母语草稿 | 选中版本后，直接替换当前输入框内容并关闭浮窗 |
+| **入口 B：信息流语境回复** | 推文卡片操作栏 `[role="group"][id$="-counts"]`，点赞列之后 | 点击操作栏里注入的图标 | 抓取该推文正文 `[id$="-text"]`、作者 Handle（卡片内 `/handle` 主页链接），自动识别语种 | 选中版本后，自动触发该推文原生回复按钮 `[data-engagement-action="reply"]`，轮询等待回复弹窗编辑器渲染完成，写入草稿并聚焦 |
 
 ### 2.2 纯键盘操作流（Keyboard-First）
 * `Cmd/Ctrl + Shift + K`：在 X 输入框内呼出浮窗，立即按默认人设开始流式生成。
@@ -116,7 +118,7 @@ x-persona-ext/
 │   ├── content/
 │   │   ├── index.tsx           # 挂载全局唯一 Shadow DOM 浮窗 + 主题监听
 │   │   ├── observer.ts         # 200ms 节流 MutationObserver：双入口注入
-│   │   ├── dom-utils.ts        # 选择器常量、上下文抓取、自动回复、Draft.js 写入
+│   │   ├── dom-utils.ts        # 选择器常量、上下文抓取、自动回复、textarea 写入
 │   │   └── Popover.tsx         # 浮窗 UI、流式拆分、键盘事件流
 │   └── options/
 │       └── App.tsx             # 独立配置页（API、人设 CRUD、导入导出）
@@ -183,9 +185,10 @@ export type StreamResponse =
    * `observer.ts` 仅向 DOM 注入纯原生 `<button>`（内联 SVG）并打上 `data-xpersona-injected="1"` 标记，绝不在每条推文下 `createRoot`。
    * 全局只在 `document.body` 挂载唯一一个 Shadow DOM 浮窗。点击任意按钮时，通过 `getBoundingClientRect()` 计算锚点位置（自动防视口溢出），唤醒浮窗。
 
-2. **Draft.js 无损文本回填（`dom-utils.ts`）**
-   * X 编辑器基于 Draft.js，直接改 `innerText` 不会同步 React 状态。必须聚焦编辑器、全选内容，并构造 `DataTransfer` 派发 `ClipboardEvent('paste')`。
-   * 信息流回复模式下，先触发 `articleEl.querySelector('[data-testid="reply"]').click()`，再以 50ms 间隔轮询弹窗内的 `[data-testid="tweetTextarea_0"]`（超时 2000ms），节点就绪后立即执行 `paste` 写入。
+2. **React 受控 textarea 文本回填（`dom-utils.ts`）**
+   * X 编辑器是 React 受控的原生 `<textarea>`，直接改 `.value` 会被 React 的值追踪忽略。通过 `HTMLTextAreaElement.prototype.value` 的 setter 绕过追踪，再派发冒泡的 `input` 事件；React 对 input 事件是同步处理的，派发后立刻比对 DOM 值即可判断是否生效，失败退回 `execCommand('insertText')`。
+   * 信息流回复模式下，先触发 `articleEl.querySelector('[data-engagement-action="reply"] button').click()`，再以 50ms 间隔轮询新出现的可见 `[data-composer] textarea`（超时 2000ms，线上实测约 100ms），节点就绪后立即写入。引用模式走转推按钮 `[data-engagement-action="retweet"]` → 菜单项 `[role="menuitem"]`（无 testid，按文案排除 Repost、匹配 Quote）→ 等新编辑器。
+   * 主题读 `<html data-theme="light|dark">`（新版只剩两档），属性缺失时回退到 body 背景色识别。
 
 3. **Background 长连接 SSE 代理与流式拆卡**
    * Content Script 通过 `chrome.runtime.connect({ name: 'llm-stream' })` 发起请求，绕过网页 CSP 限制，同时保证 `apiKey` 仅在 Background 进程内读取。

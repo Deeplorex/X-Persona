@@ -129,3 +129,14 @@ export function detectTheme(backgroundColor: string | null | undefined): XTheme 
   if (Math.abs(r - 21) <= 3 && Math.abs(g - 32) <= 3 && Math.abs(b - 43) <= 3) return 'dim';
   return 'default';
 }
+
+/**
+ * 新版 X 把当前主题写在 `<html data-theme>`，只有 Light / Dark 两档（没有 Dim），
+ * “跟随系统”时该属性会随系统深浅色翻转。dark 是纯黑底，对应旧版的 lights-out。
+ * 取值不认识时返回 null，交给调用方回退到背景色识别。
+ */
+export function themeFromDataTheme(value: string | null | undefined): XTheme | null {
+  if (value === 'dark') return 'lights-out';
+  if (value === 'light') return 'default';
+  return null;
+}
