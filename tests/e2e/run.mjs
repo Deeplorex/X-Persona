@@ -5,7 +5,7 @@
  *
  * - https://x.com/* 由 Playwright 路由拦截并返回 tests/e2e/mock-x.html（内容脚本照常注入）；
  *   模拟页复刻的是 2025 末重写后的新版 X（data-* 标记 + 原生 textarea，没有 data-testid）
- * - LLM 接口由本地 mock（mock-llm.mjs）提供，通过配置页写入 Base URL
+ * - LLM 接口由本地 mock（mock-llm.mjs）提供，通过配置页的「自定义」服务商写入 Base URL
  */
 import { chromium } from 'playwright-core';
 import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
@@ -388,10 +388,51 @@ try {
     return 'ok';
   });
 
+  await test('配置页：选服务商自动带出地址与常用模型；选「自定义」才出现 Base URL 与手填模型', async () => {
+    const provider = optionsPage.locator('select#xp-provider');
+    const model = optionsPage.locator('select#xp-model');
+    const customModel = optionsPage.locator('input#xp-custom-model');
+    const baseUrl = optionsPage.locator('input#xp-base-url');
+    // 默认配置是 DeepSeek：服务商与模型下拉都由已保存的地址 / 模型反推出来
+    assertEqual(await provider.inputValue(), 'deepseek', '默认服务商');
+    assertEqual(await model.inputValue(), 'deepseek-chat', '默认模型');
+    assertEqual(await baseUrl.count(), 0, '预设服务商不显示 Base URL');
+    assertEqual(await customModel.count(), 0, '预设模型不显示手填框');
+
+    await provider.selectOption('openai');
+    assertEqual(await model.inputValue(), 'gpt-4.1-mini', '切换服务商后默认选第一个常用模型');
+    assertEqual(await baseUrl.count(), 0, 'OpenAI 也不显示 Base URL');
+    await model.selectOption('gpt-5');
+    assertEqual(await customModel.count(), 0, '选预设模型仍是下拉');
+
+    // 「其他模型…」→ 出现手填框，下拉停在该项
+    await model.selectOption('__custom__');
+    await customModel.waitFor();
+    await customModel.fill('gpt-4-turbo');
+    assertEqual(await model.inputValue(), '__custom__', '手填模型时下拉停在「其他模型」');
+    await model.selectOption('gpt-4.1');
+    assertEqual(await customModel.count(), 0, '选回预设模型后手填框收起');
+
+    // 切到自定义：地址先为空，手填过一次后来回切换能恢复
+    await provider.selectOption('custom');
+    await baseUrl.waitFor();
+    assertEqual(await baseUrl.inputValue(), '', '首次切到自定义时地址为空');
+    assertEqual(await model.count(), 0, '自定义网关没有模型下拉，只保留手填框');
+    assertEqual(await customModel.inputValue(), 'gpt-4.1', '切到自定义时保留当前模型供修改');
+    await baseUrl.fill(llm.baseUrl);
+    await provider.selectOption('deepseek');
+    assertEqual(await baseUrl.count(), 0, '选回预设后 Base URL 隐藏');
+    assertEqual(await customModel.count(), 0, '选回预设后只显示下拉');
+    await provider.selectOption('custom');
+    await baseUrl.waitFor();
+    assertEqual(await baseUrl.inputValue(), llm.baseUrl, '切回自定义时恢复上次手填的地址');
+    return 'ok';
+  });
+
   await test('填写 API 配置 → 测试连通 → 保存（结果提示保留）', async () => {
-    await optionsPage.locator('input[placeholder="https://api.deepseek.com/v1"]').fill(llm.baseUrl);
-    await optionsPage.locator('input[placeholder="sk-…"]').fill('sk-test-secret');
-    await optionsPage.locator('input[list="xp-model-suggestions"]').fill('mock-model');
+    await optionsPage.locator('input#xp-base-url').fill(llm.baseUrl);
+    await optionsPage.locator('input#xp-api-key').fill('sk-test-secret');
+    await optionsPage.locator('input#xp-custom-model').fill('mock-model');
     await optionsPage.getByRole('button', { name: '测试连通' }).click();
     const result = optionsPage.getByText(/\d+ms OK · mock-model/);
     await result.waitFor({ timeout: 10000 });
@@ -399,6 +440,7 @@ try {
     const ping = llm.requests.at(-1);
     assertEqual(ping.stream, false, '连通性测试应为非流式');
     assertEqual(ping.model, 'mock-model', '测试请求的模型');
+    assertEqual(ping.temperature, undefined, '测试请求不应带 temperature（推理模型只接受默认值）');
 
     await optionsPage.getByRole('button', { name: '保存', exact: true }).click();
     await optionsPage.getByText('API 配置已保存').waitFor();
@@ -910,6 +952,33 @@ try {
     return 'ok';
   });
 
+  await test('模型把分隔符缩写成单独一行 ===：流式中就按行拆开、光标落到下一行，结束后 3 条候选不含 ===', async () => {
+    const setModel = (value) =>
+      sw.evaluate(async (model) => {
+        const stored = (await chrome.storage.local.get('xpersona:settings'))['xpersona:settings'];
+        await chrome.storage.local.set({ 'xpersona:settings': { ...stored, model } });
+      }, value);
+    await setModel('mock-bare-sep');
+    await tweetButtons.nth(8).click();
+    await popover.waitFor({ state: 'visible' });
+    // 第 1 条写完、=== 后面的换行到了之后，第 2 行开始接收文本，光标跟着过去（而不是全部堆在第 1 行）
+    await until(async () => (await rows.nth(1).locator('.xp-caret').count()) === 1, { message: '光标按 === 落到第 2 行' });
+    assertEqual(await rows.first().locator('p').first().innerText(), variant1, '第 1 行应已完整显示且不含分隔符');
+
+    await until(async () => (await popover.innerText()).includes(variant3), { timeout: 12000, message: '流式结束' });
+    await until(async () => (await popover.locator('.xp-progress').count()) === 0, { message: '进度条消失' });
+    const texts = (await rows.allInnerTexts()).map((text) => text.replace(/\s+/g, ' ').trim());
+    assertEqual(texts.length, 3, `候选行数：${texts.join(' | ')}`);
+    assertEqual(texts[0], `1 ${variant1} ${[...variant1].length}`, `第 1 行：${texts[0]}`);
+    assertEqual(texts[1], `2 ${variant2} ${[...variant2].length}`, `第 2 行：${texts[1]}`);
+    assertEqual(texts[2], `3 ${variant3} ${[...variant3].length}`, `第 3 行：${texts[2]}`);
+    assertEqual(llm.requests.at(-1).temperature, undefined, '正式生成不应带 temperature');
+    await page.keyboard.press('Escape');
+    await until(async () => (await popover.count()) === 0, { message: '浮窗关闭' });
+    await setModel('mock-model');
+    return 'ok';
+  });
+
   group('虚拟滚动下的持续注入（性能）');
   await test('追加 25 条推文后全部补齐按钮，期间无长任务', async () => {
     await page.evaluate(() => {
@@ -1021,7 +1090,7 @@ try {
       buffer: Buffer.from(JSON.stringify(imported)),
     });
     await optionsPage.getByText('配置已导入').waitFor();
-    assertEqual(await optionsPage.locator('input[list="xp-model-suggestions"]').inputValue(), 'imported-model', '导入后模型应更新');
+    assertEqual(await optionsPage.locator('input#xp-custom-model').inputValue(), 'imported-model', '导入后模型应更新');
     assertEqual(
       await sw.evaluate(async () => (await chrome.storage.local.get('xpersona:secrets'))['xpersona:secrets'].apiKey),
       'sk-test-secret',

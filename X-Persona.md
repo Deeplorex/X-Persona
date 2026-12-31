@@ -37,11 +37,12 @@
 
 ### 2.3 独立配置页（Options Page）
 点击浮窗齿轮图标或插件图标，在新标签页打开极简双栏设置页（最大内容宽度 `680px`）：
-1. **API 配置（BYOK）**：
-   * `API Base URL`（默认 `https://api.deepseek.com/v1`，支持任意 OpenAI 兼容网关）。
-   * `API Key`（密码框脱敏展示）。
-   * `Model`（如 `deepseek-chat`、`gemini-2.5-flash` 等）。
-   * **连通性测试按钮**：发送极简测试请求，返回状态与耗时（如 `210ms OK` 或具体 HTTP 错误码）。
+1. **API 配置（BYOK）**：选服务商 → 填 Key → 选模型，三步完成。
+   * `服务商`（下拉：OpenAI / DeepSeek / Google Gemini / Anthropic Claude / Moonshot Kimi / 智谱 GLM / 通义千问 / xAI Grok / OpenRouter / 自定义）。选中预设后自动带出接口地址与常用模型；服务商由已保存的 `apiBaseUrl` 反推，不单独存储，旧配置与导入文件无需迁移。
+   * `API Base URL`（仅「自定义」显示）：任意 OpenAI 兼容网关或中转地址，需含版本前缀，如 `https://api.deepseek.com/v1`（默认配置）。
+   * `API Key`（密码框脱敏展示；提示里附该服务商申请 Key 的控制台链接）。
+   * `Model`（下拉选该服务商的常用模型；选「其他模型」可手动填写任意模型 ID）。
+   * **连通性测试按钮**：与正式生成共用同一份请求体，返回状态与耗时（如 `210ms OK` 或具体 HTTP 错误码）。请求体只带 `model / messages / stream`，不传 `temperature` 等采样参数（OpenAI 推理模型只接受默认温度，传 0.9 会直接 400）。
 2. **人设管理（Persona CRUD）**：
    * 列表展示所有人设，支持新建、编辑、删除、排序、恢复默认。
    * 排序前 4 位自动显示在浮窗顶部胶囊栏。
@@ -193,7 +194,7 @@ export type StreamResponse =
 3. **Background 长连接 SSE 代理与流式拆卡**
    * Content Script 通过 `chrome.runtime.connect({ name: 'llm-stream' })` 发起请求，绕过网页 CSP 限制，同时保证 `apiKey` 仅在 Background 进程内读取。
    * 端口断开（如用户按 `Esc` 关闭浮窗或切换人设）时，Background 立即触发 `AbortController.abort()` 取消上游请求，节省 Token。
-   * **流式拆卡协议**：Prompt 强制模型用 `===VARIANT===` 分隔 3 个版本，禁止输出编号、引号或多余解释。前端实时执行 `rawText.split('===VARIANT===')` 渲染到 3 行中，彻底规避流式 JSON 解析崩溃问题。
+   * **流式拆卡协议**：Prompt 强制模型用 `===VARIANT===` 分隔 3 个版本，禁止输出编号、引号或多余解释。前端实时执行 `rawText.split('===VARIANT===')` 渲染到 3 行中，彻底规避流式 JSON 解析崩溃问题。模型偶尔把分隔符缩写成独占一行的 `===`（或带空格 / 大小写差异的变体）时，`splitVariants` 同样按行拆开（标准分隔符已够数时不兜底，正文里的等号串原样保留）。
 
 ---
 

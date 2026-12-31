@@ -32,6 +32,8 @@ const VARIANTS = {
 };
 
 export const SEPARATOR = '===VARIANT===';
+/** 约定的模型名：模拟把分隔符缩写成单独一行 === 的模型，验证前端兜底拆分 */
+export const BARE_SEPARATOR_MODEL = 'mock-bare-sep';
 
 /** 从 prompt 里取出母语草稿（<<<DRAFT … DRAFT>>> 之间） */
 function draftFrom(userPrompt) {
@@ -66,7 +68,7 @@ function tokenize(text, size = 14) {
 }
 
 export async function startMockLlm({ chunkIntervalMs = 25, tokenSize = 14 } = {}) {
-  /** @type {Array<{ model: string, stream: boolean, system: string, user: string, aborted: boolean, completed: boolean, chunksSent: number }>} */
+  /** @type {Array<{ model: string, stream: boolean, temperature: unknown, system: string, user: string, aborted: boolean, completed: boolean, chunksSent: number }>} */
   const requests = [];
 
   const server = http.createServer((req, res) => {
@@ -94,6 +96,7 @@ export async function startMockLlm({ chunkIntervalMs = 25, tokenSize = 14 } = {}
       const record = {
         model: json.model,
         stream: Boolean(json.stream),
+        temperature: json.temperature,
         system: json.messages?.[0]?.content ?? '',
         user: json.messages?.[1]?.content ?? '',
         aborted: false,
@@ -133,8 +136,12 @@ export async function startMockLlm({ chunkIntervalMs = 25, tokenSize = 14 } = {}
         connection: 'keep-alive',
         ...CORS,
       });
-      const tokens = tokenize(pickVariants(record.system, record.user).join(`\n${SEPARATOR}\n`), tokenSize);
+      // 指定模型会犯“把分隔符缩写成单独一行 ===”的错，用来验证前端兜底
+      const separator = json.model === BARE_SEPARATOR_MODEL ? '\n===\n' : `\n${SEPARATOR}\n`;
+      const tokens = tokenize(pickVariants(record.system, record.user).join(separator), tokenSize);
       let index = 0;
+      // 犯错的模型流得慢一些，留出时间断言“光标已经按 === 落到下一行”
+      const interval = json.model === BARE_SEPARATOR_MODEL ? Math.max(chunkIntervalMs, 90) : chunkIntervalMs;
       const timer = setInterval(() => {
         if (index >= tokens.length) {
           res.write('data: [DONE]\n\n');
@@ -153,7 +160,7 @@ export async function startMockLlm({ chunkIntervalMs = 25, tokenSize = 14 } = {}
         );
         index += 1;
         record.chunksSent = index;
-      }, chunkIntervalMs);
+      }, interval);
 
       res.on('close', () => {
         clearInterval(timer);

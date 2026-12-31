@@ -66,7 +66,7 @@ pnpm build
 1. 打开 `chrome://extensions`（或 `edge://extensions`）。
 2. 开启 **开发者模式**。
 3. 点击 **加载已解压的扩展程序**，选择 `.output/chrome-mv3`。
-4. 点击浏览器工具栏的 **X-Persona** 图标打开设置页，填写 OpenAI 兼容的 Base URL、API Key 和模型名，点击 **测试连通** → **保存**。
+4. 点击浏览器工具栏的 **X-Persona** 图标打开设置页，选择**服务商**、填写 **API Key**、选择**模型**，点击 **测试连通** → **保存**。列表之外的 OpenAI 兼容网关或中转，选「自定义」填写 Base URL。
 
 > Chrome / Edge 137+ 已禁用 `--load-extension`，`pnpm dev` 自动拉起的品牌版浏览器可能加载不上插件。此时手动加载 `.output/chrome-mv3` 即可，或改用 Chromium / Chrome for Testing。
 

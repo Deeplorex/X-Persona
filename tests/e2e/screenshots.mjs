@@ -169,8 +169,9 @@ try {
   console.log(`✔ ${path.join(outputDir, 'options-dark-en.png')}`);
 
   await page.bringToFront();
+  // 新版 X 的主题写在 <html data-theme>，body 背景色只在属性缺失时兜底
   await page.evaluate(() => {
-    document.body.style.backgroundColor = 'rgb(0, 0, 0)';
+    window.__x.setTheme('dark');
   });
   await page.waitForFunction(() => document.querySelector('xpersona-popover').dataset.xpTheme === 'lights-out');
   await tweetButtons.nth(2).click();
@@ -189,10 +190,19 @@ try {
   console.log(`✔ ${docsPopover}`);
   await page.keyboard.press('Escape');
 
-  // README 预览图：深色配置页（收起新建表单并回到顶部，展示 Logo / 中英文切换 / API / 人设列表）
+  // README 预览图：深色配置页（预设服务商 + 模型下拉，展示 Logo / 中英文切换 / API / 人设列表）。
+  // 配置页只在打开时读一次配置：换成预设服务商后重新加载，预览图里不出现 mock 的本机地址
+  await sw.evaluate(() =>
+    chrome.storage.local.get('xpersona:settings').then((stored) =>
+      chrome.storage.local.set({
+        'xpersona:settings': { ...stored['xpersona:settings'], apiBaseUrl: 'https://api.openai.com/v1', model: 'gpt-4.1-mini' },
+      }),
+    ),
+  );
   await optionsPage.bringToFront();
   await optionsPage.setViewportSize({ width: 900, height: 780 });
-  await optionsPage.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await optionsPage.reload();
+  await optionsPage.getByRole('heading', { name: 'X-Persona' }).waitFor();
   await optionsPage.evaluate(() => window.scrollTo(0, 0));
   await optionsPage.waitForTimeout(200);
   const docsOptions = path.join(docsDir, 'preview-options.png');

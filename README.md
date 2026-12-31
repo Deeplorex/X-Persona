@@ -66,7 +66,7 @@ pnpm build
 1. Open `chrome://extensions` (or `edge://extensions`).
 2. Enable **Developer mode**.
 3. Click **Load unpacked** and select `.output/chrome-mv3`.
-4. Click the **X-Persona** extension icon to open Settings, enter your OpenAI-compatible Base URL, API Key, and model name, then click **Test Connection** → **Save**.
+4. Click the **X-Persona** extension icon to open Settings, pick your **Provider**, paste your **API Key**, choose a **Model**, then click **Test Connection** → **Save**. Any other OpenAI-compatible gateway or relay works via **Custom**.
 
 > Chrome / Edge 137+ disabled `--load-extension` in branded builds, so `pnpm dev` may not auto-load the extension in branded Chrome. Load `.output/chrome-mv3` manually or use Chromium / Chrome for Testing.
 

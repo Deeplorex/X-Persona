@@ -37,14 +37,21 @@ export interface Messages {
     uiLangLabel: string;
     apiTitle: string;
     apiDesc: string;
+    providerLabel: string;
+    providerHint: string;
+    customProvider: string;
     apiBaseUrlLabel: string;
     apiBaseUrlHint: string;
     apiKeyLabel: string;
     apiKeyHint: string;
+    getKeyAt: string;
     showKey: string;
     hideKey: string;
     modelLabel: string;
     modelHint: string;
+    modelCustomHint: string;
+    customModel: string;
+    modelCustomPlaceholder: string;
     testBtn: string;
     testingBtn: string;
     testNoResult: string;
@@ -199,15 +206,22 @@ const ZH: Messages = {
     loadError: (error) => `读取配置失败：${error}。请重新加载插件后再试。`,
     uiLangLabel: '界面语言',
     apiTitle: 'API 配置',
-    apiDesc: '纯 API 直连，兼容 OpenAI 格式；密钥只在本机保存。',
+    apiDesc: '选服务商、填 Key、选模型即可，直连 OpenAI 兼容接口；密钥只在本机保存。',
+    providerLabel: '服务商',
+    providerHint: '列表里没有的服务商或中转网关，选「自定义」并填写其 Base URL。',
+    customProvider: '自定义（OpenAI 兼容）',
     apiBaseUrlLabel: 'API Base URL',
-    apiBaseUrlHint: '支持任意 OpenAI 兼容网关，地址需包含版本前缀，例如 /v1。',
+    apiBaseUrlHint: 'OpenAI 兼容网关的地址，需包含版本前缀，例如 /v1。',
     apiKeyLabel: 'API Key',
     apiKeyHint: '以密码形式脱敏展示；仅在发起请求时由插件后台读取。',
+    getKeyAt: '申请 Key：',
     showKey: '显示',
     hideKey: '隐藏',
     modelLabel: 'Model',
-    modelHint: '模型名需与网关一致，例如 deepseek-chat、gemini-2.5-flash。',
+    modelHint: '该服务商的常用模型；选「其他模型」可手动填写任意模型 ID。',
+    modelCustomHint: '填写网关支持的模型 ID，例如 deepseek-chat、gpt-4.1-mini。',
+    customModel: '其他模型…',
+    modelCustomPlaceholder: '模型 ID，例如 gpt-4.1-mini',
     testBtn: '测试连通',
     testingBtn: '测试中…',
     testNoResult: '插件后台没有返回结果',
@@ -376,15 +390,22 @@ const EN: Messages = {
     loadError: (error) => `Failed to load settings: ${error}. Reload the extension and try again.`,
     uiLangLabel: 'Interface language',
     apiTitle: 'API Configuration',
-    apiDesc: 'Direct OpenAI-compatible API calls. Keys stay strictly on this device.',
+    apiDesc: 'Pick a provider, paste your key, choose a model. Direct OpenAI-compatible API calls; keys stay strictly on this device.',
+    providerLabel: 'Provider',
+    providerHint: 'For a provider or relay gateway that is not listed, choose Custom and enter its Base URL.',
+    customProvider: 'Custom (OpenAI-compatible)',
     apiBaseUrlLabel: 'API Base URL',
-    apiBaseUrlHint: 'Any OpenAI-compatible endpoint, including the version prefix such as /v1.',
+    apiBaseUrlHint: 'The OpenAI-compatible gateway address, including the version prefix such as /v1.',
     apiKeyLabel: 'API Key',
     apiKeyHint: 'Masked in storage view; read only by the background worker when sending requests.',
+    getKeyAt: 'Get a key: ',
     showKey: 'Show',
     hideKey: 'Hide',
     modelLabel: 'Model',
-    modelHint: 'Must match the model ID expected by your endpoint, e.g. deepseek-chat or gemini-2.5-flash.',
+    modelHint: 'Common models for this provider. Choose "Other model" to enter any model ID.',
+    modelCustomHint: 'Enter a model ID your gateway supports, e.g. deepseek-chat or gpt-4.1-mini.',
+    customModel: 'Other model…',
+    modelCustomPlaceholder: 'Model ID, e.g. gpt-4.1-mini',
     testBtn: 'Test Connection',
     testingBtn: 'Testing…',
     testNoResult: 'No response from extension background worker',

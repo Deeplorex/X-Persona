@@ -16,7 +16,7 @@ import {
 } from 'react';
 import { cn } from '@/lib/cn';
 import { getMessages, resolveUiLocale, type Messages } from '@/lib/i18n';
-import { countChars, charBudget } from '@/lib/prompt';
+import { countChars, charBudget, startedVariants } from '@/lib/prompt';
 import type { Store } from '@/lib/store';
 import type { LangInfo } from '@/lib/lang';
 import type { Persona, PublicSettings, TweetAction, TweetContext } from '@/lib/types';
@@ -26,8 +26,6 @@ import { Icon } from './icons';
 import { computePlacement } from './placement';
 
 export const POPOVER_WIDTH = 396;
-/** 流结束前，正在接收文本的候选位末尾显示光标 */
-const SEPARATOR = '===VARIANT===';
 
 interface PopoverProps {
   controller: PopoverController;
@@ -89,8 +87,8 @@ function PopoverPanel({
   const pills = settings.personas.slice(snapshot.pillStart, snapshot.pillStart + MAX_PILLS);
   const maxChars = persona ? charBudget(persona, { tweetAction }) : 280;
   const isTweet = payload?.mode === 'tweet' && !!payload.tweetContext;
-  // 已经开始接收文本的是前 (分隔符数 + 1) 个候选位
-  const headIndex = payload ? snapshot.raw.split(SEPARATOR).length - 1 : -1;
+  // 已经开始接收文本的是前 (分隔符数 + 1) 个候选位；流结束前光标跟在它的末尾
+  const headIndex = persona ? startedVariants(snapshot.raw, persona.variants) - 1 : -1;
   const canReroll = phase !== 'blocked' || blockReason === 'empty-draft';
 
   let body: ReactNode;
